@@ -121,11 +121,68 @@ jobs:
             }
           '
 
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: ${{ runner.os }}-gradle-${{ hashFiles('package.json', '.github/workflows/build-apk.yml') }}
+          restore-keys: |
+            ${{ runner.os }}-gradle-
+
+      - name: Configure Gradle Maven Central mirror
+        run: |
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          import java.net.URI
+
+          def mirrorUri = URI.create("https://maven-central.storage-download.googleapis.com/maven2/")
+
+          def rewriteRepo = { repo ->
+              if (repo instanceof MavenArtifactRepository) {
+                  def urlStr = repo.url.toString()
+                  if (urlStr.contains("repo.maven.apache.org") || urlStr.contains("repo1.maven.org")) {
+                      repo.setUrl(mirrorUri)
+                  }
+              }
+          }
+
+          gradle.settingsEvaluated { settings ->
+              settings.pluginManagement.repositories.all { rewriteRepo(it) }
+              settings.dependencyResolutionManagement.repositories.all { rewriteRepo(it) }
+          }
+
+          gradle.allprojects { proj ->
+              proj.buildscript.repositories.all { rewriteRepo(it) }
+              proj.repositories.all { rewriteRepo(it) }
+          }
+          EOF
+
+          # Also rewrite root buildscript mavenCentral() directly so AGP resolves from the mirror immediately
+          if [ -f "android/build.gradle" ]; then
+            sed -i 's|mavenCentral()|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|g' android/build.gradle
+          fi
+
       - name: Build Debug APK
         working-directory: android
         run: |
           chmod +x ./gradlew
-          ./gradlew assembleDebug --no-daemon
+          for attempt in 1 2 3; do
+            echo "Gradle build attempt ${attempt}/3..."
+            if ./gradlew assembleDebug --no-daemon --max-workers=2; then
+              exit 0
+            fi
+            if [ "$attempt" -eq 2 ] && [ -f ~/.gradle/init.d/maven-mirror.gradle ]; then
+              echo "Switching attempt 3 to default Maven Central fallback..."
+              mv ~/.gradle/init.d/maven-mirror.gradle ~/.gradle/init.d/maven-mirror.gradle.disabled
+              sed -i 's|maven { url = uri("https://maven-central.storage-download.googleapis.com/maven2/") }|mavenCentral()|g' build.gradle
+            fi
+            if [ "$attempt" -lt 3 ]; then
+              sleep $((attempt * 15))
+            fi
+          done
+          exit 1
 
       - name: Upload app-debug.apk artifact
         uses: actions/upload-artifact@v4
