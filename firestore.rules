@@ -1,0 +1,1394 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Default-Deny Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && (
+        request.auth.token.email_verified == true
+        || request.auth.token.firebase.sign_in_provider == 'google.com'
+        || (request.auth.token.email is string && request.auth.token.email.lower() == 'adityashiva19912021@gmail.com')
+      );
+    }
+
+    function isAdmin() {
+      return isSignedIn()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'adityashiva19912021@gmail.com';
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isTeacherUser() {
+      return isVerifiedUser()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == 'teacher';
+    }
+
+    function isBoundedList(listVal, maxLen) {
+      return listVal is list && listVal.size() <= maxLen;
+    }
+
+    function isNonNegNumber(val) {
+      return (val is int || val is float) && val >= 0;
+    }
+
+    function isValidAvatarConfig(av) {
+      return av is map
+        && av.keys().hasAll([
+          'bg', 'skin', 'hair', 'hairColor', 'eyes',
+          'glasses', 'hat', 'outfit', 'outfitColor'
+        ])
+        && av.keys().hasOnly([
+          'bg', 'skin', 'hair', 'hairColor', 'eyes',
+          'glasses', 'hat', 'outfit', 'outfitColor'
+        ])
+        && av.bg is string && av.bg.size() >= 1 && av.bg.size() <= 32
+        && av.skin is string && av.skin.size() >= 1 && av.skin.size() <= 32
+        && av.hair is string && av.hair.size() >= 1 && av.hair.size() <= 32
+        && av.hairColor is string && av.hairColor.size() >= 1 && av.hairColor.size() <= 32
+        && av.eyes is string && av.eyes.size() >= 1 && av.eyes.size() <= 32
+        && av.glasses is string && av.glasses.size() >= 1 && av.glasses.size() <= 32
+        && av.hat is string && av.hat.size() >= 1 && av.hat.size() <= 32
+        && av.outfit is string && av.outfit.size() >= 1 && av.outfit.size() <= 32
+        && av.outfitColor is string && av.outfitColor.size() >= 1 && av.outfitColor.size() <= 32;
+    }
+
+    function isValidLeagueId(lid) {
+      return lid is string && lid in [
+        'dunesea', 'archgate', 'bonewhite', 'frosthorn', 'coilhorn',
+        'shatterpeak', 'thornspire', 'tuskrows', 'rimefire', 'everest',
+        'k2', 'k2_semifinals', 'k2_finals'
+      ];
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'totalXp', 'level', 'streakDays',
+        'longestStreak', 'lastStudyDate', 'dailyXp',
+        'studyHistoryDates', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'photoURL', 'avatar', 'email', 'role',
+        'studentClass', 'studentCountry', 'studentSchool', 'studentBoard',
+        'totalXp', 'level', 'streakDays', 'longestStreak', 'lastStudyDate',
+        'dailyXp', 'dailyGoalXp', 'studyHistoryDates', 'lessonsCompletedCount',
+        'cardsReviewedCount', 'coins', 'streakFreezeCount', 'streakFrozenDate',
+        'leagueId', 'leagueWeekKey', 'leagueXp', 'finalsWins',
+        'unlockedCosmetics', 'equippedMascotGear',
+        'avatarFrame', 'climberTitle', 'nameplateEffect', 'victoryCelebration',
+        'newYear2027Claimed', 'newYear2027ClaimedAt',
+        'doubleRationsCharges', 'doubleRationsActivatedAt',
+        'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
+        'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+        'createdAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+      && (!('avatar' in data) || isValidAvatarConfig(data.avatar))
+      && (!('email' in data) || (data.email is string && data.email.size() <= 150))
+      && (!('role' in data) || data.role in ['student', 'teacher', 'admin'])
+      && (!('studentClass' in data) || (data.studentClass is string && data.studentClass.size() <= 80))
+      && (!('studentCountry' in data) || (data.studentCountry is string && data.studentCountry.size() <= 80))
+      && (!('studentSchool' in data) || (data.studentSchool is string && data.studentSchool.size() <= 120))
+      && (!('studentBoard' in data) || (data.studentBoard is string && data.studentBoard.size() <= 80))
+      && isNonNegNumber(data.totalXp) && data.totalXp <= 10000000
+      && isNonNegNumber(data.level) && data.level >= 1 && data.level <= 500
+      && isNonNegNumber(data.streakDays) && data.streakDays <= 10000
+      && isNonNegNumber(data.longestStreak) && data.longestStreak <= 10000
+      && data.lastStudyDate is string && data.lastStudyDate.size() <= 20
+      && isNonNegNumber(data.dailyXp) && data.dailyXp <= 100000
+      && (!('dailyGoalXp' in data) || (isNonNegNumber(data.dailyGoalXp) && data.dailyGoalXp >= 10 && data.dailyGoalXp <= 5000))
+      && isBoundedList(data.studyHistoryDates, 90)
+      && (data.studyHistoryDates.size() == 0 || data.studyHistoryDates[0] is string)
+      && (!('lessonsCompletedCount' in data) || (isNonNegNumber(data.lessonsCompletedCount) && data.lessonsCompletedCount <= 100000))
+      && (!('cardsReviewedCount' in data) || (isNonNegNumber(data.cardsReviewedCount) && data.cardsReviewedCount <= 1000000))
+      && (!('coins' in data) || (data.coins is int && data.coins >= 0 && data.coins <= 10000000))
+      && (!('streakFreezeCount' in data) || (data.streakFreezeCount is int && data.streakFreezeCount >= 0 && data.streakFreezeCount <= 2))
+      && (!('streakFrozenDate' in data) || (data.streakFrozenDate is string && data.streakFrozenDate.size() <= 20))
+      && (!('leagueId' in data) || isValidLeagueId(data.leagueId))
+      && (!('leagueWeekKey' in data) || (data.leagueWeekKey is string && data.leagueWeekKey.size() <= 20))
+      && (!('leagueXp' in data) || (isNonNegNumber(data.leagueXp) && data.leagueXp <= 10000000))
+      && (!('finalsWins' in data) || (data.finalsWins is int && data.finalsWins >= 0 && data.finalsWins <= 1000))
+      && (!('unlockedCosmetics' in data) || (isBoundedList(data.unlockedCosmetics, 20) && data.unlockedCosmetics.hasOnly([
+        'new_year_2027_suit',
+        'owl_k2_parka', 'owl_golden_spectacles', 'owl_sherpa_scarf',
+        'owl_santa_suit', 'owl_reindeer_antlers', 'owl_elf_coat',
+        'santa_claus_suit', 'reindeer_knit_suit',
+        'santa_hat', 'reindeer_antlers', 'elf_hat',
+        'user_avatar_frames', 'user_climber_titles', 'user_nameplate_effects', 'user_victory_confetti'
+      ])))
+      && (!('equippedMascotGear' in data) || (isBoundedList(data.equippedMascotGear, 10) && data.equippedMascotGear.hasOnly([
+        'owl_k2_parka', 'owl_golden_spectacles', 'owl_sherpa_scarf',
+        'owl_santa_suit', 'owl_reindeer_antlers', 'owl_elf_coat'
+      ])))
+      && (!('avatarFrame' in data) || isValidAvatarFrame(data.avatarFrame))
+      && (!('climberTitle' in data) || isValidClimberTitle(data.climberTitle))
+      && (!('nameplateEffect' in data) || isValidNameplateEffect(data.nameplateEffect))
+      && (!('victoryCelebration' in data) || isValidVictoryCelebration(data.victoryCelebration))
+      && (!('newYear2027Claimed' in data) || data.newYear2027Claimed is bool)
+      && (!('newYear2027ClaimedAt' in data) || data.newYear2027ClaimedAt is timestamp)
+      && (!('doubleRationsCharges' in data) || (data.doubleRationsCharges is int && data.doubleRationsCharges >= 0 && data.doubleRationsCharges <= 10))
+      && (!('doubleRationsActivatedAt' in data) || data.doubleRationsActivatedAt is timestamp)
+      && (!('compassClueCount' in data) || (data.compassClueCount is int && data.compassClueCount >= 0 && data.compassClueCount <= 20))
+      && (!('weekendAmuletCount' in data) || (data.weekendAmuletCount is int && data.weekendAmuletCount >= 0 && data.weekendAmuletCount <= 5))
+      && (!('weekendAmuletWeekKey' in data) || (data.weekendAmuletWeekKey is string && data.weekendAmuletWeekKey.size() <= 20))
+      && (!('christmasCampsCompleted' in data) || (isBoundedList(data.christmasCampsCompleted, 25) && (data.christmasCampsCompleted.size() == 0 || (data.christmasCampsCompleted[0] is string && data.christmasCampsCompleted[0].size() <= 160))))
+      && (!('christmasChaptersCompleted' in data) || (isBoundedList(data.christmasChaptersCompleted, 20) && (data.christmasChaptersCompleted.size() == 0 || (data.christmasChaptersCompleted[0] is string && data.christmasChaptersCompleted[0].size() <= 128))))
+      && (!('christmasLearningSeconds' in data) || (data.christmasLearningSeconds is int && data.christmasLearningSeconds >= 0 && data.christmasLearningSeconds <= 1000000))
+      && (!('createdAt' in data) || data.createdAt is timestamp)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidAvatarFrame(val) {
+      return val is string && val in ['', 'compass', 'snow_peak', 'k2_crystal'];
+    }
+
+    function isValidClimberTitle(val) {
+      return val is string && val in ['', 'night_owl', 'centum_hunter', 'peak_chaser', 'ncert_scholar'];
+    }
+
+    function isValidNameplateEffect(val) {
+      return val is string && val in ['', 'gold_shimmer', 'snowfall'];
+    }
+
+    function isValidVictoryCelebration(val) {
+      return val is string && val in ['', 'golden_stars', 'snowbursts', 'fireworks'];
+    }
+
+    function hasUnlockedCosmetic(data, itemId) {
+      return 'unlockedCosmetics' in data
+        && data.unlockedCosmetics is list
+        && data.unlockedCosmetics.hasAny([itemId]);
+    }
+
+    function isNewlyUnlockedCosmetic(ex, inc, itemId) {
+      return hasUnlockedCosmetic(inc, itemId) && !hasUnlockedCosmetic(ex, itemId);
+    }
+
+    function hasNewlyUnlockedChristmasCosmetic(ex, inc) {
+      return isNewlyUnlockedCosmetic(ex, inc, 'santa_claus_suit')
+        || isNewlyUnlockedCosmetic(ex, inc, 'reindeer_knit_suit')
+        || isNewlyUnlockedCosmetic(ex, inc, 'santa_hat')
+        || isNewlyUnlockedCosmetic(ex, inc, 'reindeer_antlers')
+        || isNewlyUnlockedCosmetic(ex, inc, 'elf_hat')
+        || isNewlyUnlockedCosmetic(ex, inc, 'owl_santa_suit')
+        || isNewlyUnlockedCosmetic(ex, inc, 'owl_reindeer_antlers')
+        || isNewlyUnlockedCosmetic(ex, inc, 'owl_elf_coat');
+    }
+
+    function canEquipUnlockedOutfit(ex, inc, outfitId) {
+      return isAdmin()
+        || !('avatar' in inc)
+        || inc.avatar.outfit != outfitId
+        || hasUnlockedCosmetic(ex, outfitId)
+        || hasUnlockedCosmetic(inc, outfitId);
+    }
+
+    function canEquipUnlockedHat(ex, inc, hatId) {
+      return isAdmin()
+        || !('avatar' in inc)
+        || inc.avatar.hat != hatId
+        || hasUnlockedCosmetic(ex, hatId)
+        || hasUnlockedCosmetic(inc, hatId);
+    }
+
+    function effectiveStreakDays(ex, inc) {
+      return ('streakDays' in inc && (inc.streakDays is int || inc.streakDays is float))
+        ? inc.streakDays
+        : (('streakDays' in ex && (ex.streakDays is int || ex.streakDays is float)) ? ex.streakDays : 0);
+    }
+
+    function effectiveChristmasCampsCount(ex, inc) {
+      return ('christmasCampsCompleted' in inc && inc.christmasCampsCompleted is list)
+        ? inc.christmasCampsCompleted.size()
+        : (('christmasCampsCompleted' in ex && ex.christmasCampsCompleted is list) ? ex.christmasCampsCompleted.size() : 0);
+    }
+
+    function effectiveChristmasChaptersCount(ex, inc) {
+      return ('christmasChaptersCompleted' in inc && inc.christmasChaptersCompleted is list)
+        ? inc.christmasChaptersCompleted.size()
+        : (('christmasChaptersCompleted' in ex && ex.christmasChaptersCompleted is list) ? ex.christmasChaptersCompleted.size() : 0);
+    }
+
+    function effectiveChristmasLearningSeconds(ex, inc) {
+      return ('christmasLearningSeconds' in inc && inc.christmasLearningSeconds is int)
+        ? inc.christmasLearningSeconds
+        : (('christmasLearningSeconds' in ex && ex.christmasLearningSeconds is int) ? ex.christmasLearningSeconds : 0);
+    }
+
+    function hasEarnedChristmasTasksForUnlocks(ex, inc) {
+      return isAdmin()
+        || (
+          (!isNewlyUnlockedCosmetic(ex, inc, 'santa_claus_suit') || effectiveStreakDays(ex, inc) >= 3)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'reindeer_knit_suit') || effectiveStreakDays(ex, inc) >= 5)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'santa_hat') || effectiveChristmasCampsCount(ex, inc) >= 6)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'reindeer_antlers') || effectiveChristmasLearningSeconds(ex, inc) >= 5400)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'elf_hat') || effectiveChristmasCampsCount(ex, inc) >= 10)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'owl_santa_suit') || effectiveChristmasChaptersCount(ex, inc) >= 3)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'owl_reindeer_antlers') || effectiveChristmasLearningSeconds(ex, inc) >= 9000)
+          && (!isNewlyUnlockedCosmetic(ex, inc, 'owl_elf_coat') || effectiveChristmasChaptersCount(ex, inc) >= 6)
+        );
+    }
+
+    function requiredShopCosmeticSpend(ex, inc) {
+      return (isNewlyUnlockedCosmetic(ex, inc, 'owl_k2_parka') ? 500 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'owl_golden_spectacles') ? 350 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'owl_sherpa_scarf') ? 300 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'user_avatar_frames') ? 400 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'user_climber_titles') ? 250 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'user_nameplate_effects') ? 700 : 0)
+        + (isNewlyUnlockedCosmetic(ex, inc, 'user_victory_confetti') ? 300 : 0);
+    }
+
+    function fieldDoubleRations(data) {
+      return ('doubleRationsCharges' in data && data.doubleRationsCharges is int) ? data.doubleRationsCharges : 0;
+    }
+
+    function fieldCompassClue(data) {
+      return ('compassClueCount' in data && data.compassClueCount is int) ? data.compassClueCount : 0;
+    }
+
+    function fieldWeekendAmulet(data) {
+      return ('weekendAmuletCount' in data && data.weekendAmuletCount is int) ? data.weekendAmuletCount : 0;
+    }
+
+    function positiveDiff(a, b) {
+      return a > b ? (a - b) : 0;
+    }
+
+    function requiredShopPerkSpend(ex, inc) {
+      return (positiveDiff(fieldDoubleRations(inc), fieldDoubleRations(ex)) * 150)
+        + (positiveDiff(fieldCompassClue(inc), fieldCompassClue(ex)) * 100)
+        + (positiveDiff(fieldWeekendAmulet(inc), fieldWeekendAmulet(ex)) * 250);
+    }
+
+    function canEquipOwlCosmetic(ex, inc, itemId) {
+      return isAdmin()
+        || !('equippedMascotGear' in inc)
+        || !inc.equippedMascotGear.hasAny([itemId])
+        || hasUnlockedCosmetic(inc, itemId)
+        || hasUnlockedCosmetic(ex, itemId);
+    }
+
+    function canEquipAvatarFrame(ex, inc) {
+      return isAdmin()
+        || !('avatarFrame' in inc)
+        || inc.avatarFrame == ''
+        || hasUnlockedCosmetic(inc, 'user_avatar_frames')
+        || hasUnlockedCosmetic(ex, 'user_avatar_frames');
+    }
+
+    function canEquipClimberTitle(ex, inc) {
+      return isAdmin()
+        || !('climberTitle' in inc)
+        || inc.climberTitle == ''
+        || hasUnlockedCosmetic(inc, 'user_climber_titles')
+        || hasUnlockedCosmetic(ex, 'user_climber_titles');
+    }
+
+    function canEquipNameplateEffect(ex, inc) {
+      return isAdmin()
+        || !('nameplateEffect' in inc)
+        || inc.nameplateEffect == ''
+        || hasUnlockedCosmetic(inc, 'user_nameplate_effects')
+        || hasUnlockedCosmetic(ex, 'user_nameplate_effects');
+    }
+
+    function canEquipVictoryCelebration(ex, inc) {
+      return isAdmin()
+        || !('victoryCelebration' in inc)
+        || inc.victoryCelebration == ''
+        || hasUnlockedCosmetic(inc, 'user_victory_confetti')
+        || hasUnlockedCosmetic(ex, 'user_victory_confetti');
+    }
+
+    function isValidNewYearRewardClaim(data, userId, claimId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'suitId', 'baseCoinsAwarded', 'freezeBonusCoinsAwarded',
+        'freezesBefore', 'freezesAfter', 'claimedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'suitId', 'baseCoinsAwarded', 'freezeBonusCoinsAwarded',
+        'freezesBefore', 'freezesAfter', 'claimedAt'
+      ])
+      && data.id is string && data.id == claimId && claimId == 'new_year_2027' && isValidId(data.id)
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId && isValidId(data.uid)
+      && data.suitId is string && data.suitId == 'new_year_2027_suit' && data.suitId.size() <= 64
+      && data.baseCoinsAwarded is int && data.baseCoinsAwarded == 250
+      && data.freezeBonusCoinsAwarded is int && (data.freezeBonusCoinsAwarded == 0 || data.freezeBonusCoinsAwarded == 100)
+      && data.freezesBefore is int && data.freezesBefore >= 0 && data.freezesBefore <= 2
+      && data.freezesAfter is int && data.freezesAfter == 2
+      && (
+        (data.freezesBefore == 2 && data.freezeBonusCoinsAwarded == 100)
+        || (data.freezesBefore < 2 && data.freezeBonusCoinsAwarded == 0)
+      )
+      && data.claimedAt is timestamp;
+    }
+
+    function isValidLeaderboardEntry(data, userId) {
+      return data.keys().hasAll([
+        'uid', 'displayName', 'totalXp', 'level', 'streakDays', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'displayName', 'photoURL', 'avatar', 'totalXp', 'level', 'streakDays',
+        'lessonsCompletedCount', 'leagueId', 'leagueWeekKey', 'leagueXp', 'finalsWins',
+        'avatarFrame', 'climberTitle', 'nameplateEffect',
+        'isPublic', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+      && (!('avatar' in data) || isValidAvatarConfig(data.avatar))
+      && isNonNegNumber(data.totalXp) && data.totalXp <= 10000000
+      && isNonNegNumber(data.level) && data.level >= 1 && data.level <= 500
+      && isNonNegNumber(data.streakDays) && data.streakDays <= 10000
+      && (!('lessonsCompletedCount' in data) || (isNonNegNumber(data.lessonsCompletedCount) && data.lessonsCompletedCount <= 100000))
+      && (!('leagueId' in data) || isValidLeagueId(data.leagueId))
+      && (!('leagueWeekKey' in data) || (data.leagueWeekKey is string && data.leagueWeekKey.size() <= 20))
+      && (!('leagueXp' in data) || (isNonNegNumber(data.leagueXp) && data.leagueXp <= 10000000))
+      && (!('finalsWins' in data) || (data.finalsWins is int && data.finalsWins >= 0 && data.finalsWins <= 1000))
+      && (!('avatarFrame' in data) || isValidAvatarFrame(data.avatarFrame))
+      && (!('climberTitle' in data) || isValidClimberTitle(data.climberTitle))
+      && (!('nameplateEffect' in data) || isValidNameplateEffect(data.nameplateEffect))
+      && (!('isPublic' in data) || data.isPublic is bool)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSummitAchievement(data, achievementId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'personName', 'className', 'schoolName', 'tries', 'topic',
+        'courseId', 'scorePercent', 'isPerfect', 'isPublic', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'personName', 'className', 'schoolName', 'tries', 'topic',
+        'courseId', 'scorePercent', 'isPerfect', 'isPublic', 'createdAt'
+      ])
+      && data.id is string && data.id == achievementId && isValidId(data.id)
+      && data.uid is string && data.uid == request.auth.uid
+      && data.personName is string && data.personName.size() >= 1 && data.personName.size() <= 60
+      && data.className is string && data.className.size() >= 1 && data.className.size() <= 40
+      && data.schoolName is string && data.schoolName.size() >= 1 && data.schoolName.size() <= 80
+      && data.tries is int && data.tries >= 1 && data.tries <= 999
+      && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 120
+      && isValidId(data.courseId)
+      && data.scorePercent is int && data.scorePercent >= 0 && data.scorePercent <= 100
+      && data.isPerfect is bool
+      && data.isPublic is bool && data.isPublic == true
+      && data.createdAt is timestamp;
+    }
+
+    function isValidChapterRequest(data, requestId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'requesterName', 'chapterTitle', 'subject', 'notes',
+        'hasPdfAttachment', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'requesterName', 'chapterTitle', 'subject', 'notes',
+        'hasPdfAttachment', 'pdfFileName', 'pdfSizeBytes', 'pdfBase64',
+        'status', 'adminNote', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == requestId && isValidId(data.id)
+      && data.uid is string && isValidId(data.uid)
+      && data.requesterName is string && data.requesterName.size() >= 1 && data.requesterName.size() <= 80
+      && data.chapterTitle is string && data.chapterTitle.size() >= 2 && data.chapterTitle.size() <= 160
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.notes is string && data.notes.size() <= 1000
+      && data.hasPdfAttachment is bool
+      && (
+        (!data.hasPdfAttachment && !('pdfFileName' in data) && !('pdfSizeBytes' in data) && !('pdfBase64' in data))
+        || (
+          data.hasPdfAttachment == true
+          && 'pdfFileName' in data && data.pdfFileName is string && data.pdfFileName.size() >= 1 && data.pdfFileName.size() <= 160
+          && 'pdfSizeBytes' in data && data.pdfSizeBytes is int && data.pdfSizeBytes >= 1 && data.pdfSizeBytes <= 450000
+          && 'pdfBase64' in data && data.pdfBase64 is string && data.pdfBase64.size() >= 1 && data.pdfBase64.size() <= 640000
+        )
+      )
+      && data.status in ['pending', 'fulfilled', 'dismissed']
+      && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidContentReport(data, reportId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'reporterName', 'courseId', 'courseTitle', 'subject',
+        'sectionType', 'itemLabel', 'contentSnapshot', 'reasonCategory',
+        'details', 'status', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'reporterName', 'courseId', 'courseTitle', 'subject',
+        'sectionType', 'itemLabel', 'contentSnapshot', 'lessonId', 'itemId',
+        'itemIndex', 'reasonCategory', 'details', 'status', 'adminNote',
+        'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == reportId && isValidId(data.id)
+      && data.uid is string && isValidId(data.uid)
+      && data.reporterName is string && data.reporterName.size() >= 1 && data.reporterName.size() <= 80
+      && data.courseId is string && isValidId(data.courseId)
+      && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.sectionType in [
+        'summary_overview', 'summary_section', 'key_concept', 'study_objective',
+        'active_recall', 'common_pitfall', 'practice_question', 'climb_slide',
+        'climb_question', 'flashcard', 'quiz_arena_question', 'mountain_question'
+      ]
+      && data.itemLabel is string && data.itemLabel.size() >= 1 && data.itemLabel.size() <= 200
+      && data.contentSnapshot is string && data.contentSnapshot.size() >= 1 && data.contentSnapshot.size() <= 1500
+      && (!('lessonId' in data) || (data.lessonId is string && data.lessonId.size() <= 128))
+      && (!('itemId' in data) || (data.itemId is string && data.itemId.size() <= 128))
+      && (!('itemIndex' in data) || (data.itemIndex is int && data.itemIndex >= 0 && data.itemIndex <= 500))
+      && data.reasonCategory in [
+        'incorrect_answer', 'factual_error', 'unclear_wording', 'out_of_syllabus', 'other'
+      ]
+      && data.details is string && data.details.size() <= 1000
+      && data.status in ['pending', 'resolved', 'dismissed']
+      && (!('adminNote' in data) || (data.adminNote is string && data.adminNote.size() <= 400))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStudyFolder(data, folderId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'name', 'description', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'name', 'description', 'parentId', 'order',
+        'bannerText', 'bannerColor', 'isReleased', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == folderId
+      && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+      && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
+      && data.description is string && data.description.size() <= 300
+      && (!('parentId' in data) || (data.parentId is string && (data.parentId == '' || isValidId(data.parentId))))
+      && (!('order' in data) || (data.order is int || data.order is float))
+      && (!('bannerText' in data) || (data.bannerText is string && data.bannerText.size() <= 24))
+      && (!('bannerColor' in data) || data.bannerColor in ['rose', 'amber', 'emerald', 'sky', 'indigo', 'slate'])
+      && (!('isReleased' in data) || data.isReleased is bool)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedStudyCourse(data, courseId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'title', 'subject', 'difficulty', 'estimatedMinutes',
+        'sourceFileName', 'summary', 'keyConcepts', 'studyGuide', 'practiceQuiz',
+        'gamifiedCourse', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'title', 'subject', 'difficulty', 'estimatedMinutes',
+        'sourceFileName', 'summary', 'keyConcepts', 'studyGuide', 'practiceQuiz',
+        'gamifiedCourse', 'flashcardDrafts', 'folderId', 'order',
+        'bannerText', 'bannerColor', 'isReleased', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == courseId
+      && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.difficulty in ['Introductory', 'Intermediate', 'Advanced']
+      && isNonNegNumber(data.estimatedMinutes) && data.estimatedMinutes <= 2000
+      && data.sourceFileName is string && data.sourceFileName.size() >= 1 && data.sourceFileName.size() <= 200
+      && data.summary is map
+      && isBoundedList(data.keyConcepts, 30)
+      && (data.keyConcepts.size() == 0 || data.keyConcepts[0] is map)
+      && data.studyGuide is map
+      && isBoundedList(data.practiceQuiz, 30)
+      && (data.practiceQuiz.size() == 0 || data.practiceQuiz[0] is map)
+      && data.gamifiedCourse is map
+      && (!('flashcardDrafts' in data) || (
+        isBoundedList(data.flashcardDrafts, 60)
+        && (data.flashcardDrafts.size() == 0 || data.flashcardDrafts[0] is map)
+      ))
+      && (!('folderId' in data) || (data.folderId is string && (data.folderId == '' || isValidId(data.folderId))))
+      && (!('order' in data) || (data.order is int || data.order is float))
+      && (!('bannerText' in data) || (data.bannerText is string && data.bannerText.size() <= 24))
+      && (!('bannerColor' in data) || data.bannerColor in ['rose', 'amber', 'emerald', 'sky', 'indigo', 'slate'])
+      && (!('isReleased' in data) || data.isReleased is bool)
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseProgress(data, userId, courseId) {
+      return data.keys().hasAll([
+        'courseId', 'uid', 'completedLessonIds', 'practiceQuizBestScore',
+        'earnedXp', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'courseId', 'uid', 'completedLessonIds', 'practiceQuizBestScore',
+        'earnedXp', 'createdAt', 'updatedAt'
+      ])
+      && data.courseId is string && data.courseId == courseId
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && isBoundedList(data.completedLessonIds, 50)
+      && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
+      && isNonNegNumber(data.practiceQuizBestScore) && data.practiceQuizBestScore <= 100
+      && isNonNegNumber(data.earnedXp) && data.earnedXp <= 100000
+      && (!('createdAt' in data) || data.createdAt is timestamp)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFlashcard(data, userId, cardId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'courseId', 'courseTitle', 'front', 'back', 'hint',
+        'conceptTag', 'easeFactor', 'interval', 'repetitions', 'nextReviewAt',
+        'lastReviewedAt', 'masteryLevel', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'courseId', 'courseTitle', 'front', 'back', 'hint',
+        'conceptTag', 'easeFactor', 'interval', 'repetitions', 'nextReviewAt',
+        'lastReviewedAt', 'masteryLevel', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == cardId
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && isValidId(data.courseId)
+      && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160
+      && data.front is string && data.front.size() >= 1 && data.front.size() <= 600
+      && data.back is string && data.back.size() >= 1 && data.back.size() <= 1200
+      && data.hint is string && data.hint.size() <= 400
+      && data.conceptTag is string && data.conceptTag.size() <= 80
+      && (data.easeFactor is int || data.easeFactor is float) && data.easeFactor >= 1.3 && data.easeFactor <= 5.0
+      && isNonNegNumber(data.interval) && data.interval <= 36500
+      && isNonNegNumber(data.repetitions) && data.repetitions <= 10000
+      && isNonNegNumber(data.nextReviewAt)
+      && isNonNegNumber(data.lastReviewedAt)
+      && data.masteryLevel in ['new', 'learning', 'review', 'mastered']
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidFavoriteSong(data, userId, songId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'title', 'artist', 'genre', 'duration',
+        'streamUrl', 'source', 'isFullTrack', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'title', 'artist', 'genre', 'duration',
+        'artworkUrl', 'streamUrl', 'source', 'isFullTrack', 'externalUrl',
+        'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == songId
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+      && data.artist is string && data.artist.size() <= 100
+      && data.genre is string && data.genre.size() <= 80
+      && isNonNegNumber(data.duration) && data.duration <= 86400
+      && (!('artworkUrl' in data) || (data.artworkUrl is string && data.artworkUrl.size() <= 1000))
+      && data.streamUrl is string && data.streamUrl.size() >= 1 && data.streamUrl.size() <= 2500
+      && data.source is string && data.source.size() <= 50
+      && data.isFullTrack is bool
+      && (!('externalUrl' in data) || (data.externalUrl is string && data.externalUrl.size() <= 1000))
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomChapterQuiz(data, userId, quizId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'courseId', 'courseTitle', 'title', 'description',
+        'source', 'difficulty', 'questions', 'bestScorePercent', 'timesPlayed',
+        'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'courseId', 'courseTitle', 'title', 'description',
+        'source', 'difficulty', 'questions', 'bestScorePercent', 'timesPlayed',
+        'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == quizId && isValidId(data.id)
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId
+      && isValidId(data.courseId)
+      && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+      && data.description is string && data.description.size() <= 300
+      && data.source in ['manual', 'ai', 'hybrid']
+      && data.difficulty in ['mixed', 'easy', 'medium', 'hard']
+      && isBoundedList(data.questions, 25)
+      && data.questions.size() >= 1
+      && data.questions[0] is map
+      && data.bestScorePercent is int && data.bestScorePercent >= 0 && data.bestScorePercent <= 100
+      && data.timesPlayed is int && data.timesPlayed >= 0 && data.timesPlayed <= 100000
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSharedChapterQuiz(data, quizId) {
+      return data.keys().hasAll([
+        'id', 'uid', 'courseId', 'courseTitle', 'title', 'description',
+        'source', 'difficulty', 'questions', 'isPublished', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'uid', 'courseId', 'courseTitle', 'title', 'description',
+        'source', 'difficulty', 'questions', 'isPublished', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == quizId && isValidId(data.id)
+      && data.uid is string && isValidId(data.uid)
+      && isValidId(data.courseId)
+      && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160
+      && data.title is string && data.title.size() >= 1 && data.title.size() <= 120
+      && data.description is string && data.description.size() <= 300
+      && data.source in ['manual', 'ai', 'hybrid']
+      && data.difficulty in ['mixed', 'easy', 'medium', 'hard']
+      && isBoundedList(data.questions, 25)
+      && data.questions.size() >= 1
+      && data.questions[0] is map
+      && data.isPublished is bool && data.isPublished == true
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveQuizSession(data, sessionId) {
+      return data.keys().hasAll([
+        'id', 'joinCode', 'hostUid', 'hostName', 'courseId', 'courseTitle',
+        'quizId', 'quizTitle', 'status', 'currentQuestionIndex',
+        'questionStartedAt', 'questions', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'id', 'joinCode', 'hostUid', 'hostName', 'courseId', 'courseTitle',
+        'quizId', 'quizTitle', 'status', 'currentQuestionIndex',
+        'questionStartedAt', 'questions', 'createdAt', 'updatedAt'
+      ])
+      && data.id is string && data.id == sessionId && isValidId(data.id)
+      && data.joinCode is string && data.joinCode.size() >= 4 && data.joinCode.size() <= 16
+      && data.hostUid is string && isValidId(data.hostUid)
+      && data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 80
+      && isValidId(data.courseId)
+      && data.courseTitle is string && data.courseTitle.size() >= 1 && data.courseTitle.size() <= 160
+      && data.quizId is string && data.quizId.size() >= 1 && data.quizId.size() <= 128
+      && data.quizTitle is string && data.quizTitle.size() >= 1 && data.quizTitle.size() <= 120
+      && data.status in ['lobby', 'question', 'reveal', 'finished']
+      && data.currentQuestionIndex is int && data.currentQuestionIndex >= -1 && data.currentQuestionIndex <= 25
+      && data.questionStartedAt is timestamp
+      && isBoundedList(data.questions, 25)
+      && data.questions.size() >= 1
+      && data.questions[0] is map
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidLiveQuizParticipant(data, sessionId, participantUid) {
+      return data.keys().hasAll([
+        'uid', 'sessionId', 'displayName', 'score', 'streak',
+        'correctCount', 'answeredCount', 'lastAnsweredQuestionIndex',
+        'lastSelectedOption', 'lastAnswerCorrect', 'joinedAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'uid', 'sessionId', 'displayName', 'score', 'streak',
+        'correctCount', 'answeredCount', 'lastAnsweredQuestionIndex',
+        'lastSelectedOption', 'lastAnswerCorrect', 'joinedAt', 'updatedAt'
+      ])
+      && data.uid is string && data.uid == request.auth.uid && data.uid == participantUid && isValidId(data.uid)
+      && data.sessionId is string && data.sessionId == sessionId && isValidId(data.sessionId)
+      && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 80
+      && data.score is int && data.score >= 0 && data.score <= 1000000
+      && data.streak is int && data.streak >= 0 && data.streak <= 100
+      && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 100
+      && data.answeredCount is int && data.answeredCount >= 0 && data.answeredCount <= 100
+      && data.lastAnsweredQuestionIndex is int && data.lastAnsweredQuestionIndex >= -1 && data.lastAnsweredQuestionIndex <= 25
+      && data.lastSelectedOption is int && data.lastSelectedOption >= -1 && data.lastSelectedOption <= 3
+      && data.lastAnswerCorrect is bool
+      && data.joinedAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    // 0A. Admin-Curated Subject Folders (Released folders readable by verified users; unreleased/secret folders admin-only)
+    match /folders/{folderId} {
+      allow get: if isValidId(folderId) && (
+        isAdmin() || (isVerifiedUser() && existing().isReleased == true)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && existing().isReleased == true
+      );
+      allow create: if isValidId(folderId)
+        && isAdmin()
+        && isValidStudyFolder(incoming(), folderId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(folderId)
+        && isAdmin()
+        && isValidStudyFolder(incoming(), folderId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'name', 'description', 'parentId', 'order', 'bannerText', 'bannerColor', 'isReleased', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(folderId) && isAdmin();
+    }
+
+    // 0B. Admin-Curated Courses / Files (Released courses readable by verified users; unreleased/secret courses admin-only)
+    match /courses/{courseId} {
+      allow get: if isValidId(courseId) && (
+        isAdmin() || (isVerifiedUser() && existing().isReleased == true)
+      );
+      allow list: if isAdmin() || (
+        isVerifiedUser() && existing().isReleased == true
+      );
+      allow create: if isValidId(courseId)
+        && isAdmin()
+        && isValidSharedStudyCourse(incoming(), courseId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(courseId)
+        && isAdmin()
+        && isValidSharedStudyCourse(incoming(), courseId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'title', 'subject', 'difficulty', 'estimatedMinutes',
+            'sourceFileName', 'summary', 'keyConcepts', 'studyGuide',
+            'practiceQuiz', 'gamifiedCourse', 'flashcardDrafts', 'folderId', 'order',
+            'bannerText', 'bannerColor', 'isReleased', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // 1. User Profile (PII isolated to owner only, role strictly immutable once set)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming(), userId)
+        && 'role' in incoming()
+        && incoming().role in ['student', 'teacher', 'admin']
+        && (
+          isAdmin()
+          || (
+            (!('newYear2027Claimed' in incoming()) || incoming().newYear2027Claimed == false)
+            && !('newYear2027ClaimedAt' in incoming())
+            && (!('unlockedCosmetics' in incoming()) || incoming().unlockedCosmetics.size() == 0)
+            && (!('equippedMascotGear' in incoming()) || incoming().equippedMascotGear.size() == 0)
+            && (!('avatarFrame' in incoming()) || incoming().avatarFrame == '')
+            && (!('climberTitle' in incoming()) || incoming().climberTitle == '')
+            && (!('nameplateEffect' in incoming()) || incoming().nameplateEffect == '')
+            && (!('victoryCelebration' in incoming()) || incoming().victoryCelebration == '')
+            && (!('avatar' in incoming()) || (
+              !(incoming().avatar.outfit in ['new_year_2027_suit', 'santa_claus_suit', 'reindeer_knit_suit'])
+              && !(incoming().avatar.hat in ['santa_hat', 'reindeer_antlers', 'elf_hat'])
+            ))
+            && (!('doubleRationsCharges' in incoming()) || incoming().doubleRationsCharges == 0)
+            && !('doubleRationsActivatedAt' in incoming())
+            && (!('compassClueCount' in incoming()) || incoming().compassClueCount == 0)
+            && (!('weekendAmuletCount' in incoming()) || incoming().weekendAmuletCount == 0)
+            && (!('weekendAmuletWeekKey' in incoming()) || incoming().weekendAmuletWeekKey == '')
+            && (!('christmasCampsCompleted' in incoming()) || incoming().christmasCampsCompleted.size() == 0)
+            && (!('christmasChaptersCompleted' in incoming()) || incoming().christmasChaptersCompleted.size() == 0)
+            && (!('christmasLearningSeconds' in incoming()) || incoming().christmasLearningSeconds == 0)
+          )
+        )
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && (isOwner(userId) || isAdmin())
+        && (!('uid' in incoming()) || incoming().uid == existing().uid)
+        && (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && (!('avatar' in incoming()) || isValidAvatarConfig(incoming().avatar))
+        && (!('displayName' in incoming()) || (incoming().displayName is string && incoming().displayName.size() >= 1 && incoming().displayName.size() <= 80))
+        && (
+          isAdmin()
+          || (
+            (
+              (!('role' in existing()) && (!('role' in incoming()) || incoming().role in ['student', 'admin']))
+              || ('role' in existing() && 'role' in incoming() && incoming().role == existing().role)
+            )
+            && (!('totalXp' in incoming()) || (isNonNegNumber(incoming().totalXp) && incoming().totalXp <= 10000000 && (!('totalXp' in existing()) || incoming().totalXp >= existing().totalXp)))
+            && (!('level' in incoming()) || (isNonNegNumber(incoming().level) && incoming().level >= 1 && incoming().level <= 500 && (!('level' in existing()) || incoming().level >= existing().level)))
+            && (!('longestStreak' in incoming()) || (isNonNegNumber(incoming().longestStreak) && incoming().longestStreak <= 10000 && (!('longestStreak' in existing()) || incoming().longestStreak >= existing().longestStreak)))
+            && (!('lessonsCompletedCount' in incoming()) || (isNonNegNumber(incoming().lessonsCompletedCount) && incoming().lessonsCompletedCount <= 100000 && (!('lessonsCompletedCount' in existing()) || incoming().lessonsCompletedCount >= existing().lessonsCompletedCount)))
+            && (!('cardsReviewedCount' in incoming()) || (isNonNegNumber(incoming().cardsReviewedCount) && incoming().cardsReviewedCount <= 1000000 && (!('cardsReviewedCount' in existing()) || incoming().cardsReviewedCount >= existing().cardsReviewedCount)))
+            && (!('finalsWins' in incoming()) || (incoming().finalsWins is int && incoming().finalsWins >= 0 && incoming().finalsWins <= 1000 && (!('finalsWins' in existing()) || incoming().finalsWins >= existing().finalsWins)))
+            && (!('coins' in incoming()) || (incoming().coins is int && incoming().coins >= 0 && incoming().coins <= 10000000))
+            && (!('streakFreezeCount' in incoming()) || (incoming().streakFreezeCount is int && incoming().streakFreezeCount >= 0 && incoming().streakFreezeCount <= 2))
+            && (!('streakFrozenDate' in incoming()) || (incoming().streakFrozenDate is string && incoming().streakFrozenDate.size() <= 20))
+            && (!('doubleRationsCharges' in incoming()) || (incoming().doubleRationsCharges is int && incoming().doubleRationsCharges >= 0 && incoming().doubleRationsCharges <= 10))
+            && (!('compassClueCount' in incoming()) || (incoming().compassClueCount is int && incoming().compassClueCount >= 0 && incoming().compassClueCount <= 20))
+            && (!('weekendAmuletCount' in incoming()) || (incoming().weekendAmuletCount is int && incoming().weekendAmuletCount >= 0 && incoming().weekendAmuletCount <= 5))
+            && (!('weekendAmuletWeekKey' in incoming()) || (incoming().weekendAmuletWeekKey is string && incoming().weekendAmuletWeekKey.size() <= 20))
+            && (!('christmasCampsCompleted' in incoming()) || (isBoundedList(incoming().christmasCampsCompleted, 25) && (incoming().christmasCampsCompleted.size() == 0 || (incoming().christmasCampsCompleted[0] is string && incoming().christmasCampsCompleted[0].size() <= 160))))
+            && (!('christmasCampsCompleted' in existing()) || !('christmasCampsCompleted' in incoming()) || incoming().christmasCampsCompleted.hasAll(existing().christmasCampsCompleted))
+            && (!('christmasChaptersCompleted' in incoming()) || (isBoundedList(incoming().christmasChaptersCompleted, 20) && (incoming().christmasChaptersCompleted.size() == 0 || (incoming().christmasChaptersCompleted[0] is string && incoming().christmasChaptersCompleted[0].size() <= 128))))
+            && (!('christmasChaptersCompleted' in existing()) || !('christmasChaptersCompleted' in incoming()) || incoming().christmasChaptersCompleted.hasAll(existing().christmasChaptersCompleted))
+            && (!('christmasLearningSeconds' in incoming()) || (incoming().christmasLearningSeconds is int && incoming().christmasLearningSeconds >= 0 && incoming().christmasLearningSeconds <= 1000000 && (!('christmasLearningSeconds' in existing()) || incoming().christmasLearningSeconds >= existing().christmasLearningSeconds)))
+            && (
+              !('doubleRationsActivatedAt' in incoming())
+              || (!('doubleRationsActivatedAt' in existing()) && incoming().doubleRationsActivatedAt == request.time && fieldDoubleRations(existing()) > 0 && fieldDoubleRations(incoming()) == fieldDoubleRations(existing()) - 1)
+              || (('doubleRationsActivatedAt' in existing()) && incoming().doubleRationsActivatedAt == existing().doubleRationsActivatedAt)
+              || (('doubleRationsActivatedAt' in existing()) && incoming().doubleRationsActivatedAt == request.time && fieldDoubleRations(existing()) > 0 && fieldDoubleRations(incoming()) == fieldDoubleRations(existing()) - 1)
+            )
+            && (!('unlockedCosmetics' in incoming()) || (isBoundedList(incoming().unlockedCosmetics, 20) && incoming().unlockedCosmetics.hasOnly([
+              'new_year_2027_suit',
+              'owl_k2_parka', 'owl_golden_spectacles', 'owl_sherpa_scarf',
+              'owl_santa_suit', 'owl_reindeer_antlers', 'owl_elf_coat',
+              'santa_claus_suit', 'reindeer_knit_suit',
+              'santa_hat', 'reindeer_antlers', 'elf_hat',
+              'user_avatar_frames', 'user_climber_titles', 'user_nameplate_effects', 'user_victory_confetti'
+            ])))
+            && (!('unlockedCosmetics' in existing()) || !('unlockedCosmetics' in incoming()) || incoming().unlockedCosmetics.hasAll(existing().unlockedCosmetics))
+            && (!hasNewlyUnlockedChristmasCosmetic(existing(), incoming()) || request.time < timestamp.date(2026, 12, 27) + duration.time(12, 30, 0, 0))
+            && hasEarnedChristmasTasksForUnlocks(existing(), incoming())
+            && (
+              (requiredShopCosmeticSpend(existing(), incoming()) + requiredShopPerkSpend(existing(), incoming())) == 0
+              || (
+                'coins' in incoming()
+                && incoming().coins is int
+                && incoming().coins >= 0
+                && incoming().coins <= (('coins' in existing() ? existing().coins : 250) - (requiredShopCosmeticSpend(existing(), incoming()) + requiredShopPerkSpend(existing(), incoming())))
+              )
+            )
+            && (!('equippedMascotGear' in incoming()) || (isBoundedList(incoming().equippedMascotGear, 10) && incoming().equippedMascotGear.hasOnly([
+              'owl_k2_parka', 'owl_golden_spectacles', 'owl_sherpa_scarf',
+              'owl_santa_suit', 'owl_reindeer_antlers', 'owl_elf_coat'
+            ])))
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_k2_parka')
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_golden_spectacles')
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_sherpa_scarf')
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_santa_suit')
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_reindeer_antlers')
+            && canEquipOwlCosmetic(existing(), incoming(), 'owl_elf_coat')
+            && canEquipUnlockedOutfit(existing(), incoming(), 'santa_claus_suit')
+            && canEquipUnlockedOutfit(existing(), incoming(), 'reindeer_knit_suit')
+            && canEquipUnlockedHat(existing(), incoming(), 'santa_hat')
+            && canEquipUnlockedHat(existing(), incoming(), 'reindeer_antlers')
+            && canEquipUnlockedHat(existing(), incoming(), 'elf_hat')
+            && (!('avatarFrame' in incoming()) || isValidAvatarFrame(incoming().avatarFrame))
+            && (!('climberTitle' in incoming()) || isValidClimberTitle(incoming().climberTitle))
+            && (!('nameplateEffect' in incoming()) || isValidNameplateEffect(incoming().nameplateEffect))
+            && (!('victoryCelebration' in incoming()) || isValidVictoryCelebration(incoming().victoryCelebration))
+            && canEquipAvatarFrame(existing(), incoming())
+            && canEquipClimberTitle(existing(), incoming())
+            && canEquipNameplateEffect(existing(), incoming())
+            && canEquipVictoryCelebration(existing(), incoming())
+            && (!('newYear2027Claimed' in incoming()) || incoming().newYear2027Claimed is bool)
+            && (!('newYear2027Claimed' in existing()) || existing().newYear2027Claimed != true || (('newYear2027Claimed' in incoming()) && incoming().newYear2027Claimed == true))
+            && (!('newYear2027ClaimedAt' in existing()) || (('newYear2027ClaimedAt' in incoming()) && incoming().newYear2027ClaimedAt == existing().newYear2027ClaimedAt))
+            && (
+              !('newYear2027Claimed' in incoming())
+              || incoming().newYear2027Claimed != true
+              || (('newYear2027Claimed' in existing()) && existing().newYear2027Claimed == true)
+              || (
+                ('newYear2027ClaimedAt' in incoming())
+                && incoming().newYear2027ClaimedAt == request.time
+                && request.time >= timestamp.date(2026, 12, 31) + duration.time(10, 0, 0, 0)
+                && existsAfter(/databases/$(database)/documents/users/$(userId)/rewardClaims/new_year_2027)
+              )
+            )
+            && (
+              !('unlockedCosmetics' in incoming())
+              || !incoming().unlockedCosmetics.hasAny(['new_year_2027_suit'])
+              || (('newYear2027Claimed' in existing()) && existing().newYear2027Claimed == true)
+              || (('newYear2027Claimed' in incoming()) && incoming().newYear2027Claimed == true)
+            )
+            && (
+              !('avatar' in incoming())
+              || incoming().avatar.outfit != 'new_year_2027_suit'
+              || (('unlockedCosmetics' in existing()) && existing().unlockedCosmetics.hasAny(['new_year_2027_suit']))
+              || (('unlockedCosmetics' in incoming()) && incoming().unlockedCosmetics.hasAny(['new_year_2027_suit']))
+              || (('newYear2027Claimed' in existing()) && existing().newYear2027Claimed == true)
+              || (('newYear2027Claimed' in incoming()) && incoming().newYear2027Claimed == true)
+            )
+          )
+        )
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'avatar', 'studentClass', 'studentCountry', 'studentSchool', 'studentBoard',
+            'totalXp', 'level', 'streakDays',
+            'longestStreak', 'lastStudyDate', 'dailyXp', 'dailyGoalXp',
+            'studyHistoryDates', 'lessonsCompletedCount', 'cardsReviewedCount',
+            'coins', 'streakFreezeCount', 'streakFrozenDate', 'leagueId', 'leagueWeekKey', 'leagueXp', 'finalsWins',
+            'unlockedCosmetics', 'equippedMascotGear',
+            'avatarFrame', 'climberTitle', 'nameplateEffect', 'victoryCelebration',
+            'newYear2027Claimed', 'newYear2027ClaimedAt',
+            'doubleRationsCharges', 'doubleRationsActivatedAt',
+            'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
+            'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+            'updatedAt'
+          ])
+          || (
+            !('role' in existing())
+            && incoming().role in ['student', 'admin']
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'avatar', 'role', 'studentClass', 'studentCountry', 'studentSchool', 'studentBoard',
+              'totalXp', 'level', 'streakDays',
+              'longestStreak', 'lastStudyDate', 'dailyXp', 'dailyGoalXp',
+              'studyHistoryDates', 'lessonsCompletedCount', 'cardsReviewedCount',
+              'coins', 'streakFreezeCount', 'streakFrozenDate', 'leagueId', 'leagueWeekKey', 'leagueXp', 'finalsWins',
+              'unlockedCosmetics', 'equippedMascotGear',
+              'avatarFrame', 'climberTitle', 'nameplateEffect', 'victoryCelebration',
+              'newYear2027Claimed', 'newYear2027ClaimedAt',
+              'doubleRationsCharges', 'doubleRationsActivatedAt',
+              'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
+              'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+              'updatedAt'
+            ])
+          )
+          || (
+            isAdmin()
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'displayName', 'photoURL', 'avatar', 'role', 'studentClass', 'studentCountry', 'studentSchool', 'studentBoard',
+              'totalXp', 'level', 'streakDays',
+              'longestStreak', 'lastStudyDate', 'dailyXp', 'dailyGoalXp',
+              'studyHistoryDates', 'lessonsCompletedCount', 'cardsReviewedCount',
+              'coins', 'streakFreezeCount', 'streakFrozenDate', 'leagueId', 'leagueWeekKey', 'leagueXp', 'finalsWins',
+              'unlockedCosmetics', 'equippedMascotGear',
+              'avatarFrame', 'climberTitle', 'nameplateEffect', 'victoryCelebration',
+              'newYear2027Claimed', 'newYear2027ClaimedAt',
+              'doubleRationsCharges', 'doubleRationsActivatedAt',
+              'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
+              'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+              'updatedAt'
+            ])
+          )
+        );
+      allow delete: if isValidId(userId) && (isOwner(userId) || isAdmin());
+
+      // 1B. Immutable Once-Per-Account Reward Claim Sentinels
+      match /rewardClaims/{claimId} {
+        allow get: if isValidId(userId) && isValidId(claimId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId)
+          && isValidId(claimId)
+          && claimId == 'new_year_2027'
+          && isOwner(userId)
+          && isValidNewYearRewardClaim(incoming(), userId, claimId)
+          && incoming().claimedAt == request.time
+          && request.time >= timestamp.date(2026, 12, 31) + duration.time(10, 0, 0, 0)
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            !('newYear2027Claimed' in get(/databases/$(database)/documents/users/$(userId)).data)
+            || get(/databases/$(database)/documents/users/$(userId)).data.newYear2027Claimed != true
+          )
+          && getAfter(/databases/$(database)/documents/users/$(userId)).data.newYear2027Claimed == true;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(claimId) && (
+          isAdmin() || (isOwner(userId) && !existsAfter(/databases/$(database)/documents/users/$(userId)))
+        );
+      }
+
+      // 2A. Per-User Progress on Shared Courses
+      match /courseProgress/{courseId} {
+      allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+      allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+      allow create: if isValidId(userId) && isValidId(courseId)
+        && isOwner(userId)
+        && isValidCourseProgress(incoming(), userId, courseId)
+        && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(userId))
+        && existsAfter(/databases/$(database)/documents/courses/$(courseId));
+      allow update: if isValidId(userId) && isValidId(courseId)
+        && isOwner(userId)
+        && isValidCourseProgress(incoming(), userId, courseId)
+        && incoming().courseId == existing().courseId
+        && incoming().uid == existing().uid
+        && (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt)
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/users/$(userId))
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'completedLessonIds', 'practiceQuizBestScore', 'earnedXp', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && isValidId(courseId)
+        && isOwner(userId)
+        && exists(/databases/$(database)/documents/users/$(userId));
+    }
+
+      // 2B. Legacy User Courses (Create/Update blocked; Read/Delete kept for admin migration & account deletion)
+      match /courses/{courseId} {
+        allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if false;
+        allow update: if false;
+        allow delete: if isValidId(userId) && isValidId(courseId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // 3. User Flashcards (Master Gate verifies parent user & referenced shared course exist)
+      match /flashcards/{cardId} {
+        allow get: if isValidId(userId) && isValidId(cardId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(cardId)
+          && isOwner(userId)
+          && isValidFlashcard(incoming(), userId, cardId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+        allow update: if isValidId(userId) && isValidId(cardId)
+          && isOwner(userId)
+          && isValidFlashcard(incoming(), userId, cardId)
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().courseId == existing().courseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'easeFactor', 'interval', 'repetitions', 'nextReviewAt',
+              'lastReviewedAt', 'masteryLevel', 'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'courseTitle', 'front', 'back', 'hint', 'conceptTag', 'updatedAt'
+            ])
+          );
+        allow delete: if isValidId(userId) && isValidId(cardId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // 4. User Favorite Songs (Playlist)
+      match /favoriteSongs/{songId} {
+        allow get: if isValidId(userId) && isValidId(songId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(songId)
+          && isOwner(userId)
+          && isValidFavoriteSong(incoming(), userId, songId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow update: if isValidId(userId) && isValidId(songId)
+          && isOwner(userId)
+          && isValidFavoriteSong(incoming(), userId, songId)
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId));
+        allow delete: if isValidId(userId) && isValidId(songId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+
+      // 4B. User Custom & AI-Generated Chapter Quizzes (Admin: AI/manual/hybrid; Teacher: manual only; Student: stats-only on existing)
+      match /customQuizzes/{quizId} {
+        allow get: if isValidId(userId) && isValidId(quizId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(quizId)
+          && isOwner(userId)
+          && isValidCustomChapterQuiz(incoming(), userId, quizId)
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId))
+          && (
+            isAdmin()
+            || (isTeacherUser() && incoming().source == 'manual')
+          );
+        allow update: if isValidId(userId) && isValidId(quizId)
+          && isOwner(userId)
+          && isValidCustomChapterQuiz(incoming(), userId, quizId)
+          && incoming().id == existing().id
+          && incoming().uid == existing().uid
+          && incoming().courseId == existing().courseId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && (
+            (
+              isAdmin()
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'courseTitle', 'title', 'description', 'source', 'difficulty',
+                'questions', 'bestScorePercent', 'timesPlayed', 'updatedAt'
+              ])
+            )
+            || (
+              isTeacherUser()
+              && existing().source == 'manual'
+              && incoming().source == 'manual'
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'courseTitle', 'title', 'description', 'source', 'difficulty',
+                'questions', 'bestScorePercent', 'timesPlayed', 'updatedAt'
+              ])
+            )
+            || (
+              incoming().courseTitle == existing().courseTitle
+              && incoming().title == existing().title
+              && incoming().description == existing().description
+              && incoming().source == existing().source
+              && incoming().difficulty == existing().difficulty
+              && incoming().questions == existing().questions
+              && incoming().diff(existing()).affectedKeys().hasOnly([
+                'bestScorePercent', 'timesPlayed', 'updatedAt'
+              ])
+            )
+          );
+        allow delete: if isValidId(userId) && isValidId(quizId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
+    }
+
+    // 5. Public Leaderboard (No PII, opt-in isPublic == true; readable by owner or public viewers)
+    match /leaderboard/{userId} {
+      allow get: if isValidId(userId) && isSignedIn() && (isOwner(userId) || (resource != null && existing().isPublic == true));
+      allow list: if isSignedIn() && existing().isPublic == true;
+      allow create: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(userId)
+        && isOwner(userId)
+        && isValidLeaderboardEntry(incoming(), userId)
+        && incoming().uid == existing().uid
+        && incoming().updatedAt == request.time
+        && (!('totalXp' in existing()) || incoming().totalXp >= existing().totalXp)
+        && (!('level' in existing()) || incoming().level >= existing().level)
+        && (!('lessonsCompletedCount' in existing()) || !('lessonsCompletedCount' in incoming()) || incoming().lessonsCompletedCount >= existing().lessonsCompletedCount)
+        && (!('finalsWins' in existing()) || !('finalsWins' in incoming()) || incoming().finalsWins >= existing().finalsWins)
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'photoURL', 'avatar', 'totalXp', 'level',
+            'streakDays', 'lessonsCompletedCount', 'leagueId', 'leagueWeekKey',
+            'leagueXp', 'finalsWins', 'avatarFrame', 'climberTitle', 'nameplateEffect',
+            'isPublic', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(userId) && isOwner(userId);
+    }
+
+    // 6. Shared Summit Achievements (Zero PII; broadcast to all verified users on home screen)
+    match /summitAchievements/{achievementId} {
+      allow get: if isValidId(achievementId) && isVerifiedUser() && existing().isPublic == true;
+      allow list: if isVerifiedUser() && existing().isPublic == true;
+      allow create: if isValidId(achievementId)
+        && isVerifiedUser()
+        && isValidSummitAchievement(incoming(), achievementId)
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if false;
+      allow delete: if isValidId(achievementId)
+        && (isOwner(existing().uid) || isAdmin());
+    }
+
+    // 7. Student Chapter Requests (Readable by requester + admin, triaged by admin)
+    match /chapterRequests/{requestId} {
+      allow get: if isValidId(requestId)
+        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(requestId)
+        && isVerifiedUser()
+        && isValidChapterRequest(incoming(), requestId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid));
+      allow update: if isValidId(requestId)
+        && isAdmin()
+        && isValidChapterRequest(incoming(), requestId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNote', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(requestId)
+        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+    }
+
+    // 7B. Student AI Content Reports (Flagged by students, readable by reporter + admin, triaged by admin)
+    match /contentReports/{reportId} {
+      allow get: if isValidId(reportId)
+        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+      allow list: if isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid);
+      allow create: if isValidId(reportId)
+        && isVerifiedUser()
+        && isValidContentReport(incoming(), reportId)
+        && incoming().uid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isValidId(reportId)
+        && isAdmin()
+        && isValidContentReport(incoming(), reportId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().courseId == existing().courseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().diff(existing()).affectedKeys().hasOnly([
+            'status', 'adminNote', 'updatedAt'
+          ])
+        );
+      allow delete: if isValidId(reportId)
+        && (isAdmin() || (isVerifiedUser() && existing().uid == request.auth.uid));
+    }
+
+    // 8. Official Published Chapter Quizzes (Writable ONLY by admin; readable by all verified students & teachers)
+    match /sharedQuizzes/{quizId} {
+      allow get: if isValidId(quizId) && isVerifiedUser() && existing().isPublished == true;
+      allow list: if isVerifiedUser() && existing().isPublished == true;
+      allow create: if isValidId(quizId)
+        && isAdmin()
+        && isValidSharedChapterQuiz(incoming(), quizId)
+        && incoming().uid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isValidId(quizId)
+        && isAdmin()
+        && isValidSharedChapterQuiz(incoming(), quizId)
+        && incoming().id == existing().id
+        && incoming().uid == existing().uid
+        && incoming().courseId == existing().courseId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'courseTitle', 'title', 'description', 'source', 'difficulty',
+          'questions', 'updatedAt'
+        ]);
+      allow delete: if isValidId(quizId) && isAdmin();
+    }
+
+    // 9. Live Teacher-Hosted Quiz Sessions & Student Participants
+    match /liveQuizSessions/{sessionId} {
+      allow get: if isValidId(sessionId)
+        && isVerifiedUser()
+        && (
+          existing().hostUid == request.auth.uid
+          || existing().status in ['lobby', 'question', 'reveal', 'finished']
+        );
+      allow list: if isVerifiedUser() && existing().hostUid == request.auth.uid;
+      allow create: if isValidId(sessionId)
+        && (isTeacherUser() || isAdmin())
+        && isValidLiveQuizSession(incoming(), sessionId)
+        && incoming().hostUid == request.auth.uid
+        && incoming().status == 'lobby'
+        && incoming().currentQuestionIndex == -1
+        && incoming().questionStartedAt == request.time
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && existsAfter(/databases/$(database)/documents/courses/$(incoming().courseId));
+      allow update: if isValidId(sessionId)
+        && isVerifiedUser()
+        && isValidLiveQuizSession(incoming(), sessionId)
+        && (existing().hostUid == request.auth.uid || isAdmin())
+        && (existing().status != 'finished' || isAdmin())
+        && incoming().id == existing().id
+        && incoming().joinCode == existing().joinCode
+        && incoming().hostUid == existing().hostUid
+        && incoming().hostName == existing().hostName
+        && incoming().courseId == existing().courseId
+        && incoming().courseTitle == existing().courseTitle
+        && incoming().quizId == existing().quizId
+        && incoming().quizTitle == existing().quizTitle
+        && incoming().questions == existing().questions
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          incoming().questionStartedAt == existing().questionStartedAt
+          || incoming().questionStartedAt == request.time
+        )
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'status', 'currentQuestionIndex', 'questionStartedAt', 'updatedAt'
+        ]);
+      allow delete: if isValidId(sessionId)
+        && isVerifiedUser()
+        && (existing().hostUid == request.auth.uid || isAdmin());
+
+      match /participants/{participantUid} {
+        allow get: if isValidId(sessionId)
+          && isValidId(participantUid)
+          && isVerifiedUser()
+          && exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId))
+          && (
+            participantUid == request.auth.uid
+            || get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.hostUid == request.auth.uid
+            || exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId)/participants/$(request.auth.uid))
+          );
+        allow list: if isValidId(sessionId)
+          && isVerifiedUser()
+          && existing().sessionId == sessionId
+          && exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId))
+          && (
+            get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.hostUid == request.auth.uid
+            || exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId)/participants/$(request.auth.uid))
+          );
+        allow create: if isValidId(sessionId)
+          && isValidId(participantUid)
+          && isOwner(participantUid)
+          && isVerifiedUser()
+          && isValidLiveQuizParticipant(incoming(), sessionId, participantUid)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId))
+          && get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.status in ['lobby', 'question', 'reveal']
+          && (
+            isAdmin()
+            || (
+              exists(/databases/$(database)/documents/users/$(request.auth.uid))
+              && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role != 'teacher'
+            )
+          );
+        allow update: if isValidId(sessionId)
+          && isValidId(participantUid)
+          && isOwner(participantUid)
+          && isVerifiedUser()
+          && isValidLiveQuizParticipant(incoming(), sessionId, participantUid)
+          && incoming().uid == existing().uid
+          && incoming().sessionId == existing().sessionId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId))
+          && get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.status != 'finished'
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName', 'score', 'streak', 'correctCount', 'answeredCount',
+            'lastAnsweredQuestionIndex', 'lastSelectedOption', 'lastAnswerCorrect', 'updatedAt'
+          ]);
+        allow delete: if isValidId(sessionId)
+          && isValidId(participantUid)
+          && (
+            isOwner(participantUid)
+            || (
+              isVerifiedUser()
+              && exists(/databases/$(database)/documents/liveQuizSessions/$(sessionId))
+              && get(/databases/$(database)/documents/liveQuizSessions/$(sessionId)).data.hostUid == request.auth.uid
+            )
+            || isAdmin()
+          );
+      }
+    }
+  }
+}

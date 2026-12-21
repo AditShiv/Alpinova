@@ -1,0 +1,1405 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated student profile, XP progression, and daily streak tracking.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "avatar": {
+          "type": "object",
+          "description": "Custom modular vector avatar configuration (bg, skin, hair, hairColor, eyes, glasses, hat, outfit, outfitColor)."
+        },
+        "email": {
+          "type": "string",
+          "maxLength": 150
+        },
+        "role": {
+          "type": "string",
+          "enum": ["student", "teacher", "admin"]
+        },
+        "studentClass": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Student academic class or grade level (e.g. Class 10, Grade 11)."
+        },
+        "studentCountry": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Student country of study (e.g. India, United States)."
+        },
+        "studentSchool": {
+          "type": "string",
+          "maxLength": 120,
+          "description": "Student school or institution name."
+        },
+        "studentBoard": {
+          "type": "string",
+          "maxLength": 80,
+          "description": "Student academic examination board (e.g. CBSE, ICSE, Cambridge, IB, State Board)."
+        },
+        "totalXp": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "streakDays": {
+          "type": "number"
+        },
+        "longestStreak": {
+          "type": "number"
+        },
+        "lastStudyDate": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "dailyXp": {
+          "type": "number"
+        },
+        "dailyGoalXp": {
+          "type": "number"
+        },
+        "studyHistoryDates": {
+          "type": "array",
+          "description": "Recent YYYY-MM-DD dates when the student completed study activity (max 90 entries)."
+        },
+        "lessonsCompletedCount": {
+          "type": "number"
+        },
+        "cardsReviewedCount": {
+          "type": "number"
+        },
+        "coins": {
+          "type": "integer",
+          "description": "In-app Trail Coins currency earned through focused study and spent on hints."
+        },
+        "streakFreezeCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2,
+          "description": "Number of active streak freeze shields, capped at 2."
+        },
+        "streakFrozenDate": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Most recent YYYY-MM-DD date when a streak freeze was automatically consumed."
+        },
+        "leagueId": {
+          "type": "string",
+          "enum": [
+            "dunesea",
+            "archgate",
+            "bonewhite",
+            "frosthorn",
+            "coilhorn",
+            "shatterpeak",
+            "thornspire",
+            "tuskrows",
+            "rimefire",
+            "everest",
+            "k2",
+            "k2_semifinals",
+            "k2_finals"
+          ],
+          "description": "Current competitive league tier or K2 Tournament stage."
+        },
+        "leagueWeekKey": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Current weekly league cycle key (YYYY-Www)."
+        },
+        "leagueXp": {
+          "type": "number",
+          "description": "XP earned in the active weekly league cycle."
+        },
+        "finalsWins": {
+          "type": "integer",
+          "description": "Count of K2 Tournament Finals victories unlocking the Finals Winner badge."
+        },
+        "unlockedCosmetics": {
+          "type": "array",
+          "description": "List of cosmetic item IDs unlocked on the user account, including 2027 New Year suit, limited-time Christmas suits/accessories, Snowy Owl gear, and User Cosmetics packs (max 20 entries)."
+        },
+        "equippedMascotGear": {
+          "type": "array",
+          "description": "Active Snowy Owl cosmetic IDs equipped on Ollie, including Alpine and Christmas outfits (max 10 entries)."
+        },
+        "avatarFrame": {
+          "type": "string",
+          "enum": ["", "compass", "snow_peak", "k2_crystal"],
+          "description": "Active Mountaineer Avatar Frame style rendered around the student's avatar."
+        },
+        "climberTitle": {
+          "type": "string",
+          "enum": ["", "night_owl", "centum_hunter", "peak_chaser", "ncert_scholar"],
+          "description": "Active Climber Title badge displayed alongside the student's name."
+        },
+        "nameplateEffect": {
+          "type": "string",
+          "enum": ["", "gold_shimmer", "snowfall"],
+          "description": "Active Animated Nameplate Effect shown on leaderboard rows and profile banners."
+        },
+        "victoryCelebration": {
+          "type": "string",
+          "enum": ["", "golden_stars", "snowbursts", "fireworks"],
+          "description": "Active Victory Confetti celebration animation triggered on 100% quizzes and promotions."
+        },
+        "newYear2027Claimed": {
+          "type": "boolean",
+          "description": "Whether the once-per-account New Year 2027 celebration reward has been claimed."
+        },
+        "newYear2027ClaimedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the New Year 2027 reward was claimed."
+        },
+        "doubleRationsCharges": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 10,
+          "description": "Count of stored Double Rations charges for 20-minute 2x Trail Coins boosts (max 10)."
+        },
+        "doubleRationsActivatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when Double Rations was last activated."
+        },
+        "compassClueCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 20,
+          "description": "Count of stored Compass Clue lifelines for NCERT MCQ practice (max 20)."
+        },
+        "weekendAmuletCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 5,
+          "description": "Count of stored Weekend Amulet streak shields (max 5)."
+        },
+        "weekendAmuletWeekKey": {
+          "type": "string",
+          "maxLength": 20,
+          "description": "Paired Saturday date key (YYYY-MM-DD) for active weekend streak protection."
+        },
+        "christmasCampsCompleted": {
+          "type": "array",
+          "description": "Unique climb camp keys completed starting from the Christmas 2026 task update (max 25 entries)."
+        },
+        "christmasChaptersCompleted": {
+          "type": "array",
+          "description": "Unique chapter IDs completed starting from the Christmas 2026 task update (max 20 entries)."
+        },
+        "christmasLearningSeconds": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000,
+          "description": "Active AFK-filtered seconds spent completing Climb Camps since the Christmas 2026 task update."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "totalXp",
+        "level",
+        "streakDays",
+        "longestStreak",
+        "lastStudyDate",
+        "dailyXp",
+        "studyHistoryDates",
+        "updatedAt"
+      ]
+    },
+    "LeaderboardEntry": {
+      "title": "LeaderboardEntry",
+      "description": "Public non-PII leaderboard record for social XP and streak rankings.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "avatar": {
+          "type": "object",
+          "description": "Custom modular vector avatar configuration shown on the leaderboard instead of Google photoURL."
+        },
+        "totalXp": {
+          "type": "number"
+        },
+        "level": {
+          "type": "number"
+        },
+        "streakDays": {
+          "type": "number"
+        },
+        "lessonsCompletedCount": {
+          "type": "number"
+        },
+        "leagueId": {
+          "type": "string",
+          "enum": [
+            "dunesea",
+            "archgate",
+            "bonewhite",
+            "frosthorn",
+            "coilhorn",
+            "shatterpeak",
+            "thornspire",
+            "tuskrows",
+            "rimefire",
+            "everest",
+            "k2",
+            "k2_semifinals",
+            "k2_finals"
+          ]
+        },
+        "leagueWeekKey": {
+          "type": "string",
+          "maxLength": 20
+        },
+        "leagueXp": {
+          "type": "number"
+        },
+        "finalsWins": {
+          "type": "integer"
+        },
+        "avatarFrame": {
+          "type": "string",
+          "enum": ["", "compass", "snow_peak", "k2_crystal"]
+        },
+        "climberTitle": {
+          "type": "string",
+          "enum": ["", "night_owl", "centum_hunter", "peak_chaser", "ncert_scholar"]
+        },
+        "nameplateEffect": {
+          "type": "string",
+          "enum": ["", "gold_shimmer", "snowfall"]
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "displayName",
+        "totalXp",
+        "level",
+        "streakDays",
+        "updatedAt"
+      ]
+    },
+    "StudyFolder": {
+      "title": "StudyFolder",
+      "description": "Subject folder curated by the admin to organize shared study chapters.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "parentId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "number"
+        },
+        "bannerText": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional diagonal top-left corner banner label."
+        },
+        "bannerColor": {
+          "type": "string",
+          "enum": ["rose", "amber", "emerald", "sky", "indigo", "slate"],
+          "description": "Optional color theme for the diagonal top-left corner banner."
+        },
+        "isReleased": {
+          "type": "boolean",
+          "description": "Whether the folder is released to users (true) or kept secret for admin only (false)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["id", "uid", "name", "description", "createdAt", "updatedAt"]
+    },
+    "StudyCourse": {
+      "title": "StudyCourse",
+      "description": "Admin-uploaded study chapter with notes, summaries, key concepts, practice quiz, flashcard drafts, and bottom-to-up gamified course.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "folderId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "order": {
+          "type": "number"
+        },
+        "bannerText": {
+          "type": "string",
+          "maxLength": 24,
+          "description": "Optional diagonal top-left corner banner label."
+        },
+        "bannerColor": {
+          "type": "string",
+          "enum": ["rose", "amber", "emerald", "sky", "indigo", "slate"],
+          "description": "Optional color theme for the diagonal top-left corner banner."
+        },
+        "isReleased": {
+          "type": "boolean",
+          "description": "Whether the study chapter is released to users (true) or kept secret for admin only (false)."
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["Introductory", "Intermediate", "Advanced"]
+        },
+        "estimatedMinutes": {
+          "type": "number"
+        },
+        "sourceFileName": {
+          "type": "string",
+          "maxLength": 200
+        },
+        "summary": {
+          "type": "object"
+        },
+        "keyConcepts": {
+          "type": "array"
+        },
+        "studyGuide": {
+          "type": "object"
+        },
+        "practiceQuiz": {
+          "type": "array"
+        },
+        "gamifiedCourse": {
+          "type": "object"
+        },
+        "flashcardDrafts": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "title",
+        "subject",
+        "difficulty",
+        "estimatedMinutes",
+        "sourceFileName",
+        "summary",
+        "keyConcepts",
+        "studyGuide",
+        "practiceQuiz",
+        "gamifiedCourse",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CourseProgress": {
+      "title": "CourseProgress",
+      "description": "Per-student progress (completed lessons, best quiz score, earned XP) for a shared course.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "completedLessonIds": {
+          "type": "array"
+        },
+        "practiceQuizBestScore": {
+          "type": "number"
+        },
+        "earnedXp": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "courseId",
+        "uid",
+        "completedLessonIds",
+        "practiceQuizBestScore",
+        "earnedXp",
+        "updatedAt"
+      ]
+    },
+    "Flashcard": {
+      "title": "Flashcard",
+      "description": "Spaced repetition SM-2 flashcard linked to an accessible course.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "front": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 600
+        },
+        "back": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1200
+        },
+        "hint": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "conceptTag": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "easeFactor": {
+          "type": "number"
+        },
+        "interval": {
+          "type": "number"
+        },
+        "repetitions": {
+          "type": "number"
+        },
+        "nextReviewAt": {
+          "type": "number"
+        },
+        "lastReviewedAt": {
+          "type": "number"
+        },
+        "masteryLevel": {
+          "type": "string",
+          "enum": ["new", "learning", "review", "mastered"]
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "courseId",
+        "courseTitle",
+        "front",
+        "back",
+        "hint",
+        "conceptTag",
+        "easeFactor",
+        "interval",
+        "repetitions",
+        "nextReviewAt",
+        "lastReviewedAt",
+        "masteryLevel",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "FavoriteSong": {
+      "title": "FavoriteSong",
+      "description": "User favorited study track or song saved in custom study playlist.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "artist": {
+          "type": "string",
+          "maxLength": 100
+        },
+        "genre": {
+          "type": "string",
+          "maxLength": 80
+        },
+        "duration": {
+          "type": "number"
+        },
+        "artworkUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "streamUrl": {
+          "type": "string",
+          "maxLength": 2500
+        },
+        "source": {
+          "type": "string",
+          "maxLength": 50
+        },
+        "isFullTrack": {
+          "type": "boolean"
+        },
+        "externalUrl": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "title",
+        "artist",
+        "genre",
+        "duration",
+        "streamUrl",
+        "source",
+        "isFullTrack",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SummitAchievement": {
+      "title": "SummitAchievement",
+      "description": "Zero-PII shared summit conquest milestone broadcast to signed-in users on the home screen.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "personName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60
+        },
+        "className": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 40
+        },
+        "schoolName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "tries": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 999
+        },
+        "topic": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "scorePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "isPerfect": {
+          "type": "boolean"
+        },
+        "isPublic": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "personName",
+        "className",
+        "schoolName",
+        "tries",
+        "topic",
+        "courseId",
+        "scorePercent",
+        "isPerfect",
+        "isPublic",
+        "createdAt"
+      ]
+    },
+    "ChapterRequest": {
+      "title": "ChapterRequest",
+      "description": "Student chapter request with optional PDF attachment sent to the library curator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "requesterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "chapterTitle": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "hasPdfAttachment": {
+          "type": "boolean"
+        },
+        "pdfFileName": {
+          "type": "string",
+          "maxLength": 160
+        },
+        "pdfSizeBytes": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 450000
+        },
+        "pdfBase64": {
+          "type": "string",
+          "maxLength": 640000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "fulfilled", "dismissed"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "requesterName",
+        "chapterTitle",
+        "subject",
+        "notes",
+        "hasPdfAttachment",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "CustomChapterQuiz": {
+      "title": "CustomChapterQuiz",
+      "description": "User-created or AI-generated interactive multiple-choice quiz bound to a specific study chapter.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "ai", "hybrid"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["mixed", "easy", "medium", "hard"]
+        },
+        "questions": {
+          "type": "array"
+        },
+        "bestScorePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "timesPlayed": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "courseId",
+        "courseTitle",
+        "title",
+        "description",
+        "source",
+        "difficulty",
+        "questions",
+        "bestScorePercent",
+        "timesPlayed",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "SharedChapterQuiz": {
+      "title": "SharedChapterQuiz",
+      "description": "Official published chapter quiz curated by the admin for solo student play and teacher live hosting.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "description": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "source": {
+          "type": "string",
+          "enum": ["manual", "ai", "hybrid"]
+        },
+        "difficulty": {
+          "type": "string",
+          "enum": ["mixed", "easy", "medium", "hard"]
+        },
+        "questions": {
+          "type": "array"
+        },
+        "isPublished": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "courseId",
+        "courseTitle",
+        "title",
+        "description",
+        "source",
+        "difficulty",
+        "questions",
+        "isPublished",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveQuizSession": {
+      "title": "LiveQuizSession",
+      "description": "Real-time live quiz room hosted by a teacher account or the administrator.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "joinCode": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 16
+        },
+        "hostUid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "quizId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        },
+        "quizTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "enum": ["lobby", "question", "reveal", "finished"]
+        },
+        "currentQuestionIndex": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 25
+        },
+        "questionStartedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "questions": {
+          "type": "array"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "joinCode",
+        "hostUid",
+        "hostName",
+        "courseId",
+        "courseTitle",
+        "quizId",
+        "quizTitle",
+        "status",
+        "currentQuestionIndex",
+        "questionStartedAt",
+        "questions",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "LiveQuizParticipant": {
+      "title": "LiveQuizParticipant",
+      "description": "Student participant score and response state inside a teacher-hosted live quiz room.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "sessionId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "score": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "streak": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "correctCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "answeredCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "lastAnsweredQuestionIndex": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 25
+        },
+        "lastSelectedOption": {
+          "type": "integer",
+          "minimum": -1,
+          "maximum": 3
+        },
+        "lastAnswerCorrect": {
+          "type": "boolean"
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "uid",
+        "sessionId",
+        "displayName",
+        "score",
+        "streak",
+        "correctCount",
+        "answeredCount",
+        "lastAnsweredQuestionIndex",
+        "lastSelectedOption",
+        "lastAnswerCorrect",
+        "joinedAt",
+        "updatedAt"
+      ]
+    },
+    "ContentReport": {
+      "title": "ContentReport",
+      "description": "Student-submitted report flagging an inaccurate or unclear AI-generated question, topic, or study note for admin review.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "reporterName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "courseTitle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 160
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "sectionType": {
+          "type": "string",
+          "enum": [
+            "summary_overview",
+            "summary_section",
+            "key_concept",
+            "study_objective",
+            "active_recall",
+            "common_pitfall",
+            "practice_question",
+            "climb_slide",
+            "climb_question",
+            "flashcard",
+            "quiz_arena_question",
+            "mountain_question"
+          ]
+        },
+        "itemLabel": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 200
+        },
+        "contentSnapshot": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 1500
+        },
+        "lessonId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "itemId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "itemIndex": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 500
+        },
+        "reasonCategory": {
+          "type": "string",
+          "enum": [
+            "incorrect_answer",
+            "factual_error",
+            "unclear_wording",
+            "out_of_syllabus",
+            "other"
+          ]
+        },
+        "details": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "resolved", "dismissed"]
+        },
+        "adminNote": {
+          "type": "string",
+          "maxLength": 400
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "reporterName",
+        "courseId",
+        "courseTitle",
+        "subject",
+        "sectionType",
+        "itemLabel",
+        "contentSnapshot",
+        "reasonCategory",
+        "details",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "NewYearRewardClaim": {
+      "title": "NewYearRewardClaim",
+      "description": "Immutable once-per-account claim sentinel preventing duplicate New Year reward claims.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "suitId": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "baseCoinsAwarded": {
+          "type": "integer",
+          "minimum": 250,
+          "maximum": 250
+        },
+        "freezeBonusCoinsAwarded": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "freezesBefore": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2
+        },
+        "freezesAfter": {
+          "type": "integer",
+          "minimum": 2,
+          "maximum": 2
+        },
+        "claimedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "id",
+        "uid",
+        "suitId",
+        "baseCoinsAwarded",
+        "freezeBonusCoinsAwarded",
+        "freezesBefore",
+        "freezesAfter",
+        "claimedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/folders/{folderId}": {
+      "schema": { "$ref": "#/entities/StudyFolder" },
+      "description": "Curated subject folders readable by verified users when released (isReleased == true); unreleased folders are admin-only."
+    },
+    "/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/StudyCourse" },
+      "description": "Curated study chapters readable by verified users when released (isReleased == true); unreleased chapters are admin-only."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private student or teacher profile with immutable role lock, streak history, and XP metrics."
+    },
+    "/users/{userId}/rewardClaims/{claimId}": {
+      "schema": { "$ref": "#/entities/NewYearRewardClaim" },
+      "description": "Immutable once-per-account New Year reward claim sentinel documents."
+    },
+    "/users/{userId}/courseProgress/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseProgress" },
+      "description": "Private per-student lesson completion, quiz score, and XP for shared courses."
+    },
+    "/users/{userId}/courses/{courseId}": {
+      "schema": { "$ref": "#/entities/StudyCourse" },
+      "description": "Legacy per-user courses (read/delete only for migration and account cleanup)."
+    },
+    "/users/{userId}/flashcards/{cardId}": {
+      "schema": { "$ref": "#/entities/Flashcard" },
+      "description": "SM-2 spaced repetition flashcards belonging to a student."
+    },
+    "/users/{userId}/favoriteSongs/{songId}": {
+      "schema": { "$ref": "#/entities/FavoriteSong" },
+      "description": "Favorited study tracks saved by the student for quick playlist playback."
+    },
+    "/users/{userId}/customQuizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/CustomChapterQuiz" },
+      "description": "Teacher-uploaded manual quizzes or admin-created AI/manual chapter quizzes owned by a user."
+    },
+    "/sharedQuizzes/{quizId}": {
+      "schema": { "$ref": "#/entities/SharedChapterQuiz" },
+      "description": "Admin-published official chapter quizzes readable by all verified students and teachers."
+    },
+    "/liveQuizSessions/{sessionId}": {
+      "schema": { "$ref": "#/entities/LiveQuizSession" },
+      "description": "Teacher-hosted or admin-hosted live quiz sessions keyed by join code."
+    },
+    "/liveQuizSessions/{sessionId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/LiveQuizParticipant" },
+      "description": "Student live quiz scorecards and answer states inside a hosted session."
+    },
+    "/leaderboard/{userId}": {
+      "schema": { "$ref": "#/entities/LeaderboardEntry" },
+      "description": "Public non-PII leaderboard entries for signed-in students."
+    },
+    "/summitAchievements/{achievementId}": {
+      "schema": { "$ref": "#/entities/SummitAchievement" },
+      "description": "Public non-PII shared summit achievements displayed as home screen popups for verified users."
+    },
+    "/chapterRequests/{requestId}": {
+      "schema": { "$ref": "#/entities/ChapterRequest" },
+      "description": "Student chapter requests (with optional PDF) readable by the requester and reviewed by the administrator."
+    },
+    "/contentReports/{reportId}": {
+      "schema": { "$ref": "#/entities/ContentReport" },
+      "description": "Student-flagged AI content reports readable by the reporter and reviewed/triaged by the administrator."
+    }
+  }
+}

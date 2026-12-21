@@ -1,0 +1,6 @@
+{
+  "name": "SummitPath",
+  "description": "Upload any textbook PDF to generate structured study notes, SM-2 spaced repetition flashcards, and a bottom-to-top gamified mastery climb with cloud sync and offline access.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

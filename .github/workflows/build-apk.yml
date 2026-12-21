@@ -1,0 +1,119 @@
+name: Build Alpinova Android APK
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-android-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install npm dependencies
+        run: npm ci || npm install
+
+      - name: Build web assets
+        run: npm run build
+
+      - name: Add and sync Capacitor Android platform
+        run: |
+          if [ ! -d "android" ]; then
+            npx cap add android
+          fi
+          npx cap sync android
+
+      - name: Copy native widget files into Android project
+        run: |
+          JAVA_PKG_DIR="android/app/src/main/java/com/alpinova/app"
+          mkdir -p "$JAVA_PKG_DIR"
+          mkdir -p android/app/src/main/res/layout
+          mkdir -p android/app/src/main/res/xml
+          mkdir -p android/app/src/main/res/drawable
+
+          cp native-widget/MyWidgetProvider.kt "$JAVA_PKG_DIR/MyWidgetProvider.kt"
+          cp native-widget/widget_layout.xml android/app/src/main/res/layout/widget_layout.xml
+          cp native-widget/widget_info.xml android/app/src/main/res/xml/widget_info.xml
+          cp -r native-widget/drawable/. android/app/src/main/res/drawable/
+
+          if [ -f "public/assets/aistudio/1797680778395_8067af74.png" ] && [ ! -f "android/app/src/main/res/drawable/widget_bg_ollie.png" ]; then
+            cp public/assets/aistudio/1797680778395_8067af74.png android/app/src/main/res/drawable/widget_bg_ollie.png
+          fi
+
+      - name: Register widget receiver, strings, and instant refresh hook
+        run: |
+          node -e '
+            const fs = require("fs");
+
+            // 1. Inject <receiver> from native-widget/AndroidManifest_snippet.xml
+            const manifestPath = "android/app/src/main/AndroidManifest.xml";
+            let manifest = fs.readFileSync(manifestPath, "utf8");
+            if (!manifest.includes("MyWidgetProvider")) {
+              const snippet = fs.readFileSync("native-widget/AndroidManifest_snippet.xml", "utf8")
+                .trim()
+                .split("\n")
+                .map((line) => "        " + line)
+                .join("\n");
+              manifest = manifest.replace("</application>", `${snippet}\n    </application>`);
+              fs.writeFileSync(manifestPath, manifest, "utf8");
+            }
+
+            // 2. Ensure widget_description string exists in strings.xml
+            const stringsPath = "android/app/src/main/res/values/strings.xml";
+            if (fs.existsSync(stringsPath)) {
+              let stringsXml = fs.readFileSync(stringsPath, "utf8");
+              if (!stringsXml.includes("widget_description")) {
+                stringsXml = stringsXml.replace(
+                  "</resources>",
+                  "    <string name=\"widget_description\">Track your daily Alpinova streak with Ollie right on your home screen.</string>\n</resources>"
+                );
+                fs.writeFileSync(stringsPath, stringsXml, "utf8");
+              }
+            }
+
+            // 3. Refresh home screen widgets when leaving MainActivity
+            const mainActPath = "android/app/src/main/java/com/alpinova/app/MainActivity.java";
+            if (fs.existsSync(mainActPath)) {
+              let mainAct = fs.readFileSync(mainActPath, "utf8");
+              if (!mainAct.includes("MyWidgetProvider.updateAllWidgets")) {
+                mainAct = mainAct.replace(
+                  /}\s*$/,
+                  "    @Override\n    public void onStop() {\n        super.onStop();\n        MyWidgetProvider.updateAllWidgets(this);\n    }\n}\n"
+                );
+                fs.writeFileSync(mainActPath, mainAct, "utf8");
+              }
+            }
+          '
+
+      - name: Build Debug APK
+        working-directory: android
+        run: |
+          chmod +x ./gradlew
+          ./gradlew assembleDebug --no-daemon
+
+      - name: Upload app-debug.apk artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: alpinova-debug-apk
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error

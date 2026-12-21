@@ -1,0 +1,8 @@
+{
+  "appId": "com.alpinova.app",
+  "appName": "Alpinova",
+  "webDir": "dist",
+  "server": {
+    "androidScheme": "https"
+  }
+}

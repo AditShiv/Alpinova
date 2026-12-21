@@ -1,0 +1,677 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, SFMono-Regular, monospace;
+  --font-fredoka: "Fredoka One", ui-rounded, system-ui, sans-serif;
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    scroll-behavior: smooth;
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  body,
+  * {
+    scrollbar-width: none;
+    -ms-overflow-style: none;
+  }
+
+  html::-webkit-scrollbar,
+  body::-webkit-scrollbar,
+  *::-webkit-scrollbar {
+    display: none;
+    width: 0;
+    height: 0;
+  }
+
+  h1, h2, h3, .font-display {
+    font-family: var(--font-display);
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.text-balance {
+  text-wrap: balance;
+}
+
+/* 3D Flashcard Flip Helpers */
+.perspective-1000 {
+  perspective: 1000px;
+}
+
+.preserve-3d {
+  transform-style: preserve-3d;
+}
+
+.backface-hidden {
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+}
+
+.rotate-y-180 {
+  transform: rotateY(180deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Mountain Climb 60fps GPU-Composited Nature, Celestial & Idle Animations */
+@keyframes mcSwayGentle {
+  0%, 100% { transform: rotate3d(0, 0, 1, -2.5deg); }
+  50% { transform: rotate3d(0, 0, 1, 2.9deg); }
+}
+
+@keyframes mcSwaySoft {
+  0%, 100% { transform: rotate3d(0, 0, 1, -1.5deg); }
+  50% { transform: rotate3d(0, 0, 1, 1.9deg); }
+}
+
+@keyframes mcCloudDriftSlow {
+  0% { transform: translate3d(-220px, 0, 0); }
+  100% { transform: translate3d(1420px, 0, 0); }
+}
+
+@keyframes mcWindWisp {
+  0% { transform: translate3d(-120px, 0, 0); opacity: 0; }
+  20% { opacity: 0.48; }
+  80% { opacity: 0.36; }
+  100% { transform: translate3d(260px, -10px, 0); opacity: 0; }
+}
+
+@keyframes mcCampfireFlicker {
+  0%, 100% { transform: scale3d(1, 1, 1); opacity: 0.9; }
+  35% { transform: scale3d(0.92, 1.16, 1); opacity: 1; }
+  70% { transform: scale3d(1.06, 0.88, 1); opacity: 0.85; }
+}
+
+@keyframes mcClimberBreathe {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(0, -1.8px, 0); }
+}
+
+@keyframes mcFireflyDrift {
+  0%, 100% { transform: translate3d(0, 0, 0) scale(0.85); opacity: 0.25; }
+  35% { transform: translate3d(12px, -14px, 0) scale(1.15); opacity: 0.92; }
+  70% { transform: translate3d(-8px, -22px, 0) scale(1); opacity: 0.65; }
+}
+
+@keyframes mcStarTwinkle {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 0.95; }
+}
+
+@keyframes mcBirdGlide {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(34px, -7px, 0); }
+}
+
+@keyframes mcBrookRipple {
+  0% { transform: translate3d(0, -8px, 0); opacity: 0; }
+  30% { opacity: 0.7; }
+  80% { opacity: 0.5; }
+  100% { transform: translate3d(-14px, 46px, 0); opacity: 0; }
+}
+
+@keyframes mcCelestialPulse {
+  0%, 100% { transform: scale3d(1, 1, 1); }
+  50% { transform: scale3d(1.045, 1.045, 1); }
+}
+
+.mc-sway-gentle {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: mcSwayGentle 4.6s ease-in-out infinite;
+}
+
+.mc-sway-soft {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  will-change: transform;
+  animation: mcSwaySoft 6s ease-in-out infinite;
+}
+
+.mc-cloud-drift-1 {
+  will-change: transform;
+  animation: mcCloudDriftSlow 78s linear infinite;
+}
+
+.mc-cloud-drift-2 {
+  will-change: transform;
+  animation: mcCloudDriftSlow 104s linear infinite;
+  animation-delay: -38s;
+}
+
+.mc-cloud-drift-3 {
+  will-change: transform;
+  animation: mcCloudDriftSlow 88s linear infinite;
+  animation-delay: -66s;
+}
+
+.mc-cloud-drift-4 {
+  will-change: transform;
+  animation: mcCloudDriftSlow 64s linear infinite;
+  animation-delay: -19s;
+}
+
+.mc-wind-wisp {
+  will-change: transform, opacity;
+  animation: mcWindWisp 9s ease-in-out infinite;
+}
+
+.mc-campfire-flicker {
+  transform-box: fill-box;
+  transform-origin: bottom center;
+  will-change: transform, opacity;
+  animation: mcCampfireFlicker 1.25s ease-in-out infinite;
+}
+
+.mc-climber-breathe {
+  will-change: transform;
+  animation: mcClimberBreathe 3.2s ease-in-out infinite;
+}
+
+.mc-firefly {
+  will-change: transform, opacity;
+  animation: mcFireflyDrift 6.2s ease-in-out infinite;
+}
+
+.mc-star {
+  will-change: opacity;
+  animation: mcStarTwinkle 4s ease-in-out infinite;
+}
+
+.mc-bird {
+  will-change: transform;
+  animation: mcBirdGlide 7.5s ease-in-out infinite;
+}
+
+.mc-brook-ripple {
+  will-change: transform, opacity;
+  animation: mcBrookRipple 2.4s linear infinite;
+}
+
+.mc-celestial-pulse {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform;
+  animation: mcCelestialPulse 6.5s ease-in-out infinite;
+}
+
+/* Smooth synchronized Light <-> Dark UI transitions */
+.mc-theme-fade {
+  transition-property: background-color, border-color, color, box-shadow;
+  transition-duration: 2400ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.mc-theme-fade-fast-hover {
+  transition-property: background-color, border-color, color, box-shadow, filter, transform;
+  transition-duration: 2000ms, 2000ms, 1800ms, 2000ms, 150ms, 150ms;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Mountain Disasters Visual Hazard Animations */
+@keyframes mcQuakeShake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  15% { transform: translate3d(-4px, 2px, 0); }
+  30% { transform: translate3d(4px, -2px, 0); }
+  45% { transform: translate3d(-3px, -2px, 0); }
+  60% { transform: translate3d(3px, 2px, 0); }
+  75% { transform: translate3d(-2px, 1px, 0); }
+}
+
+@keyframes mcBoulderFall {
+  0% { transform: translate3d(0, -140px, 0) rotate(0deg); opacity: 0; }
+  12% { opacity: 0.95; }
+  85% { opacity: 0.9; }
+  100% { transform: translate3d(135px, 420px, 0) rotate(280deg); opacity: 0; }
+}
+
+@keyframes mcAcidRainFall {
+  0% { transform: translate3d(25px, -110px, 0); opacity: 0; }
+  15% { opacity: 0.85; }
+  85% { opacity: 0.75; }
+  100% { transform: translate3d(-55px, 680px, 0); opacity: 0; }
+}
+
+@keyframes mcBlizzardGust {
+  0% { transform: translate3d(-160px, -20px, 0); opacity: 0; }
+  20% { opacity: 0.88; }
+  80% { opacity: 0.78; }
+  100% { transform: translate3d(1380px, 190px, 0); opacity: 0; }
+}
+
+.mc-quake-shake {
+  will-change: transform;
+  animation: mcQuakeShake 0.45s linear infinite;
+}
+
+.mc-boulder-fall {
+  will-change: transform, opacity;
+  animation: mcBoulderFall 1.85s cubic-bezier(0.32, 0, 0.67, 0.45) infinite;
+}
+
+.mc-acid-rain {
+  will-change: transform, opacity;
+  animation: mcAcidRainFall 0.92s linear infinite;
+}
+
+.mc-blizzard-gust {
+  will-change: transform, opacity;
+  animation: mcBlizzardGust 1.55s linear infinite;
+}
+
+/* User Cosmetics: Nameplates, K2 Crystal Frame & Victory Confetti (compositor-only) */
+@keyframes alpinovaGoldShimmer {
+  0% {
+    transform: translate3d(-135%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.72;
+  }
+  75% {
+    opacity: 0.68;
+  }
+  100% {
+    transform: translate3d(240%, 0, 0) skewX(-18deg);
+    opacity: 0;
+  }
+}
+
+@keyframes alpinovaSnowfallDrift {
+  0% {
+    transform: translate3d(0, -14px, 0) scale(0.8);
+    opacity: 0;
+  }
+  18% {
+    opacity: 0.85;
+  }
+  82% {
+    opacity: 0.75;
+  }
+  100% {
+    transform: translate3d(14px, 68px, 0) scale(1);
+    opacity: 0;
+  }
+}
+
+@keyframes alpinovaCrystalAura {
+  0%, 100% {
+    opacity: 0.65;
+    transform: scale3d(1, 1, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.03, 1.03, 1);
+  }
+}
+
+@keyframes alpinovaVictoryParticle {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.4) rotate(0deg);
+    opacity: 0;
+  }
+  14% {
+    opacity: 1;
+  }
+  75% {
+    opacity: 0.92;
+  }
+  100% {
+    transform: translate3d(var(--vc-tx, 0px), var(--vc-ty, 140px), 0) scale(1.05) rotate(var(--vc-rot, 180deg));
+    opacity: 0;
+  }
+}
+
+@keyframes alpinovaFireworkPop {
+  0% {
+    transform: translate3d(0, 0, 0) scale(0.2);
+    opacity: 0;
+  }
+  18% {
+    opacity: 1;
+  }
+  80% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate3d(var(--fw-tx, 40px), var(--fw-ty, -40px), 0) scale(1);
+    opacity: 0;
+  }
+}
+
+.alpinova-shimmer-beam {
+  will-change: transform, opacity;
+  animation: alpinovaGoldShimmer 3.8s ease-in-out infinite;
+}
+
+.alpinova-snow-particle {
+  will-change: transform, opacity;
+  animation: alpinovaSnowfallDrift 3.4s linear infinite;
+}
+
+.alpinova-crystal-aura {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: alpinovaCrystalAura 2.8s ease-in-out infinite;
+}
+
+.alpinova-victory-particle {
+  will-change: transform, opacity;
+  animation: alpinovaVictoryParticle var(--vc-dur, 2.2s) cubic-bezier(0.16, 0.84, 0.36, 1) forwards;
+}
+
+.alpinova-firework-spark {
+  will-change: transform, opacity;
+  animation: alpinovaFireworkPop var(--fw-dur, 1.65s) cubic-bezier(0.16, 0.88, 0.32, 1) forwards;
+}
+
+/* TV & Remote Navigation Mode: override browser cursors, crisp focus highlights + micro-clutter simplification */
+html[data-tv-mode="true"],
+html[data-tv-mode="true"] *,
+html[data-tv-mode="true"] *::before,
+html[data-tv-mode="true"] *::after {
+  cursor: none !important;
+}
+
+html[data-tv-mode="true"] body {
+  -webkit-user-select: none;
+  user-select: none;
+}
+
+html[data-tv-mode="true"] input,
+html[data-tv-mode="true"] textarea {
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+html[data-tv-mode="true"] .tv-hide {
+  display: none !important;
+}
+
+html[data-tv-mode="true"] button:focus,
+html[data-tv-mode="true"] a:focus,
+html[data-tv-mode="true"] input:focus,
+html[data-tv-mode="true"] select:focus,
+html[data-tv-mode="true"] textarea:focus,
+html[data-tv-mode="true"] [role="button"]:focus,
+html[data-tv-mode="true"] [data-tv-focusable="true"]:focus {
+  outline: 3px solid #10b981 !important;
+  outline-offset: 3px !important;
+  box-shadow: 0 0 0 6px rgba(16, 185, 129, 0.24) !important;
+  position: relative;
+  z-index: 20;
+}
+
+html[data-tv-mode="true"] .bg-slate-900 button:focus,
+html[data-tv-mode="true"] .bg-slate-950 button:focus,
+html[data-tv-mode="true"] .bg-slate-900 [role="button"]:focus,
+html[data-tv-mode="true"] .bg-slate-950 [role="button"]:focus {
+  outline-color: #34d399 !important;
+  box-shadow: 0 0 0 6px rgba(52, 211, 153, 0.28) !important;
+}
+
+html[data-tv-mode="true"] button,
+html[data-tv-mode="true"] [role="button"] {
+  scroll-margin: 48px;
+}
+
+/* 10-Foot Smart TV Display Scaling (Desktop/TV Screens) */
+@media (min-width: 1024px) {
+  html[data-device-ui="tv"] {
+    font-size: clamp(19px, 1.25vw, 24px);
+  }
+}
+
+/* Full-screen edge-to-edge expansion in TV Mode (eliminates unused left/right side margins) */
+html[data-device-ui="tv"] main > .max-w-3xl,
+html[data-device-ui="tv"] main > .max-w-4xl,
+html[data-device-ui="tv"] main > .max-w-5xl,
+html[data-device-ui="tv"] main > .max-w-6xl,
+html[data-device-ui="tv"] main > .max-w-7xl,
+html[data-device-ui="tv"] .tv-full-stage {
+  max-width: 100% !important;
+  width: 100% !important;
+}
+
+html[data-device-ui="tv"] main > .max-w-5xl {
+  padding-left: 0 !important;
+  padding-right: 0 !important;
+}
+
+html[data-device-ui="tv"] body {
+  background-color: #f8fafc;
+}
+
+/* Mobile Touch Display Ergonomics */
+html[data-device-ui="mobile"] {
+  scroll-padding-bottom: 84px;
+}
+
+/* ==========================================================================
+   Seasonal Christmas Update (active until Dec 27, 2026 6:00 PM IST)
+   ========================================================================== */
+@keyframes christmasSnowFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotate(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--xmas-snow-opacity, 0.85);
+  }
+  50% {
+    transform: translate3d(var(--xmas-snow-drift, 26px), 52vh, 0) rotate(180deg);
+    opacity: var(--xmas-snow-opacity, 0.85);
+  }
+  92% {
+    opacity: var(--xmas-snow-opacity, 0.78);
+  }
+  100% {
+    transform: translate3d(var(--xmas-snow-drift-end, -14px), 108vh, 0) rotate(360deg);
+    opacity: 0;
+  }
+}
+
+@keyframes christmasBulbTwinkle {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale3d(0.95, 0.95, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.08, 1.08, 1);
+  }
+}
+
+@keyframes christmasStarGlow {
+  0%, 100% {
+    opacity: 0.85;
+    transform: scale3d(1, 1, 1) rotate(0deg);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.08, 1.08, 1) rotate(4deg);
+  }
+}
+
+.christmas-snowflake {
+  will-change: transform, opacity;
+  animation: christmasSnowFall var(--xmas-snow-dur, 11s) linear infinite;
+}
+
+.christmas-bulb-twinkle-a {
+  will-change: transform, opacity;
+  animation: christmasBulbTwinkle 1.8s ease-in-out infinite;
+}
+
+.christmas-bulb-twinkle-b {
+  will-change: transform, opacity;
+  animation: christmasBulbTwinkle 2.1s ease-in-out 0.9s infinite;
+}
+
+.christmas-star-glow {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: christmasStarGlow 2.4s ease-in-out infinite;
+}
+
+/* Accumulated uneven fallen snow on buttons (strictly scoped to Library page stage, excludes absolute/fixed/opt-out/tiny inline buttons) */
+.christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1) {
+  position: relative;
+}
+
+.christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1)::before {
+  content: "";
+  position: absolute;
+  top: -6px;
+  left: 3px;
+  right: 3px;
+  height: 14px;
+  pointer-events: none;
+  z-index: 4;
+  background-repeat: repeat-x;
+  background-position: 0 0;
+  background-size: 138px 14px;
+  filter: drop-shadow(0 1.5px 1.2px rgba(15, 23, 42, 0.19));
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M 4 10 C 7 4 13 1.5 21 2.2 C 28 2.8 33 6.2 38 7.6 C 43 9 48 6.4 53 7.8 C 56 8.6 58 10.2 54 11.4 C 48 13.2 42 10.2 36 12.2 C 30 14.2 22 11.5 16 13.6 C 10 15.2 5 13 4 10 Z M 68 9.2 C 71 4.8 77 3.6 83 5.2 C 88 6.4 92 8.8 90 11 C 87 12.8 81 11.2 76 12.5 C 71 13.6 67 11.8 68 9.2 Z M 102 9.8 C 106 5.2 112 2.4 120 3.4 C 126 4.2 129 6.6 135 5.2 C 141 3.8 148 5 153 8.8 C 156 11 154 13.2 149 12.6 C 143 11.8 138 14.4 131 13.2 C 124 12 119 14.6 112 12.8 C 106 11.4 100 12.2 102 9.8 Z' fill='%23bae6fd'/%3E%3Cpath d='M 4 9.2 C 7 3.2 13 0.8 21 1.5 C 28 2.1 33 5.5 38 6.8 C 43 8.2 48 5.6 53 7 C 56 7.8 57 9.4 53 10.4 C 47 12 42 9.2 36 11 C 30 12.8 22 10.4 16 12.2 C 10 13.6 5 11.8 4 9.2 Z M 68 8.4 C 71 4 77 2.8 83 4.4 C 88 5.6 91 7.8 89 9.8 C 86 11.5 81 10 76 11.2 C 71 12.2 67 10.6 68 8.4 Z M 102 9 C 106 4.4 112 1.6 120 2.6 C 126 3.4 129 5.8 135 4.4 C 141 3 148 4.2 153 8 C 156 10 153 11.8 148 11.4 C 142 10.8 138 13.1 131 12 C 124 10.8 119 13.3 112 11.6 C 106 10.2 100 11 102 9 Z' fill='%23ffffff'/%3E%3Ccircle cx='61' cy='10.2' r='1.5' fill='%23ffffff'/%3E%3Ccircle cx='96' cy='9.6' r='1.8' fill='%23ffffff'/%3E%3Ccircle cx='96' cy='10.3' r='1.2' fill='%23dbeafe'/%3E%3C/svg%3E");
+}
+
+/* Break symmetry across sibling buttons so adjacent buttons never wear identical snow caps */
+.christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1):nth-of-type(3n+2)::before {
+  background-position: -24px 0;
+  background-size: 146px 14px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M 6 9.6 C 9 5.8 15 4.5 21 6 C 25 7 28 9.8 25 11.6 C 21 13.5 14 11.2 9 12.2 C 5 12.8 4 11 6 9.6 Z M 37 10.2 C 42 4 50 1.4 59 2.4 C 66 3.2 70 6.8 77 5.2 C 84 3.6 90 5.6 94 9.4 C 96 11.6 92 13.6 86 12.4 C 80 11.2 74 14.4 66 13.2 C 58 12 52 14.2 44 12.6 C 39 11.6 35 12 37 10.2 Z M 112 9.2 C 117 4.4 125 2.4 134 4 C 141 5.2 147 4.2 152 7.6 C 155 9.8 154 12.6 147 12.2 C 140 11.8 135 14.2 127 12.8 C 120 11.6 110 12.2 112 9.2 Z' fill='%23bae6fd'/%3E%3Cpath d='M 6 8.8 C 9 5 15 3.6 21 5.2 C 25 6.2 28 8.8 25 10.4 C 21 12.1 14 10.2 9 11.1 C 5 11.8 4 10.2 6 8.8 Z M 37 9.4 C 42 3.2 50 0.8 59 1.7 C 66 2.5 70 6 77 4.4 C 84 2.8 90 4.8 94 8.6 C 96 10.6 92 12.4 86 11.2 C 80 10.2 74 13 66 12 C 58 11 52 12.8 44 11.4 C 39 10.5 35 11 37 9.4 Z M 112 8.4 C 117 3.6 125 1.7 134 3.2 C 141 4.4 147 3.4 152 6.8 C 155 8.8 153 11.4 147 11 C 140 10.6 135 12.8 127 11.6 C 120 10.5 110 11 112 8.4 Z' fill='%23ffffff'/%3E%3Ccircle cx='31' cy='9.8' r='1.4' fill='%23ffffff'/%3E%3Ccircle cx='103' cy='9.4' r='2.1' fill='%23ffffff'/%3E%3C/svg%3E");
+}
+
+.christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1):nth-of-type(3n)::before {
+  background-position: -48px 0;
+  background-size: 130px 14px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 160 16' preserveAspectRatio='none'%3E%3Cpath d='M 8 10 C 12 4.6 19 2.6 27 3.8 C 34 4.8 39 7.8 45 5.4 C 50 3.4 58 4.4 61 8.4 C 63 11 59 13.4 53 12.4 C 46 11.2 40 14.2 32 12.6 C 24 11 18 14.4 11 12.8 C 7 11.8 6 11.4 8 10 Z M 74 9.6 C 78 5.2 85 4.2 91 6.4 C 95 7.8 97 10.6 92 12.2 C 86 13.8 80 11.4 76 12.4 C 72 13 72 11.2 74 9.6 Z M 108 9.2 C 113 3.4 123 1.4 132 2.8 C 140 4 146 6.8 152 8.2 C 156 9.2 155 12.8 148 12.2 C 140 11.4 134 14.6 126 13.2 C 118 11.8 111 13.4 108 9.2 Z' fill='%23bae6fd'/%3E%3Cpath d='M 8 9.2 C 12 3.8 19 1.8 27 3 C 34 4 39 7 45 4.6 C 50 2.6 58 3.6 61 7.6 C 63 10 59 12.2 53 11.2 C 46 10.2 40 12.8 32 11.4 C 24 10 18 13 11 11.6 C 7 10.6 6 10.4 8 9.2 Z M 74 8.8 C 78 4.4 85 3.4 91 5.6 C 95 7 96 9.6 92 11 C 86 12.4 80 10.2 76 11.2 C 72 11.8 72 10.2 74 8.8 Z M 108 8.4 C 113 2.6 123 0.7 132 2 C 140 3.2 146 6 152 7.4 C 156 8.4 154 11.6 148 11 C 140 10.4 134 13.2 126 12 C 118 10.6 111 12.2 108 8.4 Z' fill='%23ffffff'/%3E%3Ccircle cx='67' cy='10.2' r='1.7' fill='%23ffffff'/%3E%3Ccircle cx='101' cy='9.4' r='1.4' fill='%23ffffff'/%3E%3C/svg%3E");
+}
+
+.christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1):nth-of-type(even)::before {
+  background-position-x: -71px;
+}
+
+/* Mobile Touch UI: compact uneven snowdrifts */
+html[data-device-ui="mobile"] .christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1)::before {
+  top: -5px;
+  left: 4px;
+  right: 4px;
+  height: 11px;
+  background-size: 114px 11px;
+}
+
+/* 10-Foot Smart TV UI: inset uneven snowdrifts so D-pad focus rings (outline-offset: 3px) stay unobstructed */
+html[data-device-ui="tv"] .christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1)::before {
+  top: -1px;
+  left: 8px;
+  right: 8px;
+  height: 12px;
+  background-size: 144px 12px;
+  z-index: 2;
+}
+
+/* Distinct Library Card Decorations by Type with subtle uneven bottom snowdrifts */
+.christmas-card-hero,
+.christmas-card-folder,
+.christmas-card-subfolder,
+.christmas-card-lesson {
+  position: relative;
+}
+
+.christmas-card-hero::after,
+.christmas-card-folder::after,
+.christmas-card-subfolder::after,
+.christmas-card-lesson::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 12px;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0.92;
+  background-repeat: repeat-x;
+  background-position: 0 bottom;
+  background-size: 280px 12px;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 280 14' preserveAspectRatio='none'%3E%3Cpath d='M 0 10 C 18 4 36 8 54 11 C 72 13 92 5 114 7 C 134 9 152 12 172 9 C 194 6 216 2.5 238 7 C 254 10 268 7 280 9.5 L 280 14 L 0 14 Z' fill='%23dbeafe' opacity='0.85'/%3E%3Cpath d='M 0 11.5 C 16 6.2 34 9.5 52 12.2 C 74 13.5 96 6.8 118 8.6 C 138 10.2 156 12.8 176 10.4 C 196 7.8 218 4.4 240 8.5 C 256 11.2 269 8.5 280 11 L 280 14 L 0 14 Z' fill='%23ffffff'/%3E%3C/svg%3E");
+}
+
+.christmas-card-folder:nth-of-type(even)::after,
+.christmas-card-subfolder:nth-of-type(even)::after,
+.christmas-card-lesson:nth-of-type(even)::after {
+  background-position: -115px bottom;
+}
+
+.christmas-card-folder:nth-of-type(3n)::after,
+.christmas-card-lesson:nth-of-type(3n)::after {
+  background-position: -210px bottom;
+}
+
+.christmas-card-hero {
+  background-image:
+    radial-gradient(circle at 10% 8%, rgba(254, 226, 226, 0.36), transparent 40%),
+    radial-gradient(circle at 92% 10%, rgba(209, 250, 229, 0.4), transparent 42%);
+  box-shadow: 0 8px 24px -10px rgba(6, 95, 70, 0.2);
+}
+
+.christmas-card-mascot {
+  background-image:
+    linear-gradient(180deg, rgba(255, 241, 242, 0.5) 0%, rgba(255, 255, 255, 0.96) 38%);
+  box-shadow: 0 6px 18px -8px rgba(190, 18, 60, 0.18);
+}
+
+.christmas-card-folder {
+  background-image:
+    linear-gradient(180deg, rgba(236, 253, 245, 0.68) 0%, rgba(255, 255, 255, 0.98) 46%);
+  box-shadow: 0 6px 16px -6px rgba(5, 150, 105, 0.16);
+}
+
+.christmas-card-subfolder {
+  background-image:
+    linear-gradient(180deg, rgba(224, 242, 254, 0.64) 0%, rgba(255, 255, 255, 0.98) 46%);
+  box-shadow: 0 6px 16px -6px rgba(2, 132, 199, 0.16);
+}
+
+.christmas-card-lesson {
+  background-image:
+    linear-gradient(180deg, rgba(254, 242, 242, 0.52) 0%, rgba(255, 255, 255, 0.99) 42%);
+  box-shadow: 0 6px 16px -6px rgba(220, 38, 38, 0.14);
+}
+
+.christmas-card-sidebar {
+  background-image:
+    linear-gradient(180deg, rgba(254, 243, 199, 0.32) 0%, rgba(255, 255, 255, 0.98) 32%);
+}
+
+/* TV UI elevated 10-foot card clarity */
+html[data-device-ui="tv"] .christmas-card-hero,
+html[data-device-ui="tv"] .christmas-card-folder,
+html[data-device-ui="tv"] .christmas-card-subfolder,
+html[data-device-ui="tv"] .christmas-card-lesson {
+  box-shadow: 0 12px 28px -10px rgba(6, 78, 59, 0.22);
+}
+
+
+
+

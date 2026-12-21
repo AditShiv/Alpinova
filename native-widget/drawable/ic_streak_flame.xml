@@ -1,0 +1,100 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:aapt="http://schemas.android.com/aapt"
+    android:width="32dp"
+    android:height="36dp"
+    android:viewportWidth="32"
+    android:viewportHeight="36">
+
+    <!-- Main Plump Flame Body matching Alpinova StreakFlameIcon -->
+    <path
+        android:pathData="M 16,1.8 C 17.8,6.5 22.5,9.8 25.2,15.2 C 27.6,20 27.2,26.2 23.6,30.5 C 20.8,33.8 16.5,35.2 12.2,34.4 C 7.5,33.5 3.8,29.5 3.5,24.5 C 3.2,19.5 6.2,15.2 8.8,11.8 C 9.8,10.5 11,9.2 11.2,7.5 C 11.4,6.2 10.8,4.8 9.8,3.8 C 12.6,3.8 14.8,5.8 15.6,8.5 C 15.8,5.8 15.8,3.6 16,1.8 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="16"
+                android:startY="1"
+                android:endX="16"
+                android:endY="35"
+                android:type="linear">
+                <item android:color="#FFC837" android:offset="0.0" />
+                <item android:color="#FF8008" android:offset="0.28" />
+                <item android:color="#FF4B1F" android:offset="0.7" />
+                <item android:color="#E52D27" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Tactile 3D bottom shading -->
+    <path
+        android:fillAlpha="0.45"
+        android:fillColor="#B91C1C"
+        android:pathData="M 6.5,28.5 C 9,32.5 14,34.5 18.5,33.8 C 21.8,33.2 24.5,30.8 25.5,28 C 24.2,31.2 20.5,33.2 17,33.5 C 12.5,33.8 8.5,31.8 6.5,28.5 Z" />
+
+    <!-- Inner Glowing Warm Belly -->
+    <path
+        android:pathData="M 16,12 C 17.5,15 21.5,18 21.8,22.5 C 22.2,26.5 19.5,30.2 16,31.2 C 12.5,30.2 9.8,26.5 10.2,22.5 C 10.5,18.5 14,15 16,12 Z">
+        <aapt:attr name="android:fillColor">
+            <gradient
+                android:startX="16"
+                android:startY="11"
+                android:endX="16"
+                android:endY="32"
+                android:type="linear">
+                <item android:color="#FFF9A6" android:offset="0.0" />
+                <item android:color="#FFEA61" android:offset="0.45" />
+                <item android:color="#FFAA00" android:offset="1.0" />
+            </gradient>
+        </aapt:attr>
+    </path>
+
+    <!-- Glossy top-left specular highlight -->
+    <path
+        android:pathData="M 8.5,14.5 C 6.8,17.5 6.5,21.5 7.8,25"
+        android:strokeAlpha="0.55"
+        android:strokeColor="#FFFFFF"
+        android:strokeLineCap="round"
+        android:strokeWidth="2.2" />
+
+    <!-- Left Eye -->
+    <path
+        android:fillColor="#261002"
+        android:pathData="M 10.8,20.5 A 1.8,2.5 0 1,0 14.4,20.5 A 1.8,2.5 0 1,0 10.8,20.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 11.1,19.2 A 0.8,0.8 0 1,0 12.7,19.2 A 0.8,0.8 0 1,0 11.1,19.2 Z" />
+
+    <!-- Right Eye -->
+    <path
+        android:fillColor="#261002"
+        android:pathData="M 17.6,20.5 A 1.8,2.5 0 1,0 21.2,20.5 A 1.8,2.5 0 1,0 17.6,20.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 17.9,19.2 A 0.8,0.8 0 1,0 19.5,19.2 A 0.8,0.8 0 1,0 17.9,19.2 Z" />
+
+    <!-- Cute rosy blush cheeks -->
+    <path
+        android:fillAlpha="0.5"
+        android:fillColor="#FF2E4C"
+        android:pathData="M 8.0,23.2 A 1.6,1.0 0 1,0 11.2,23.2 A 1.6,1.0 0 1,0 8.0,23.2 Z" />
+    <path
+        android:fillAlpha="0.5"
+        android:fillColor="#FF2E4C"
+        android:pathData="M 20.8,23.2 A 1.6,1.0 0 1,0 24.0,23.2 A 1.6,1.0 0 1,0 20.8,23.2 Z" />
+
+    <!-- Cheerful smile -->
+    <path
+        android:fillColor="#D92800"
+        android:pathData="M 14.2,23.8 Q 16,26.2 17.8,23.8"
+        android:strokeColor="#261002"
+        android:strokeLineCap="round"
+        android:strokeWidth="1.3" />
+
+    <!-- Twinkling star sparkle -->
+    <path
+        android:fillColor="#FFE066"
+        android:pathData="M 26.5,4.5 Q 26.5,7.5 29,7.5 Q 26.5,7.5 26.5,10.5 Q 26.5,7.5 24,7.5 Q 26.5,7.5 26.5,4.5 Z" />
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M 25.7,7.5 A 0.8,0.8 0 1,0 27.3,7.5 A 0.8,0.8 0 1,0 25.7,7.5 Z" />
+
+</vector>
