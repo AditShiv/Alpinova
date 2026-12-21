@@ -6,6 +6,7 @@ import {
   LiveServerMessage,
   ThinkingLevel,
 } from '@google/genai';
+import { resolveApiUrl } from '../lib/apiBase';
 import {
   ArrowLeft,
   BookOpen,
@@ -147,7 +148,7 @@ function buildSystemInstruction(course: StudyCourse): string {
 }
 
 async function resolveGeminiLiveToken(chapterTitle: string): Promise<string> {
-  const res = await fetch('/api/gemini-live-token', {
+  const res = await fetch(resolveApiUrl('/api/gemini-live-token'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ chapterTitle }),

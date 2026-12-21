@@ -16,6 +16,7 @@ import {
   Lock,
   Languages,
 } from 'lucide-react';
+import { resolveApiUrl } from '../lib/apiBase';
 import { CHAPTER_LANGUAGE_OPTIONS, ChapterLanguage } from '../lib/chapterLanguage';
 import { formatUserError } from '../lib/errorMessages';
 import { auth } from '../lib/firebase';
@@ -216,7 +217,7 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
         if (usesThinkingModel) {
           formData.append('thinkingLevel', thinkingLevel);
         }
-        res = await fetch('/api/analyze-pdf?stream=1', {
+        res = await fetch(resolveApiUrl('/api/analyze-pdf?stream=1'), {
           method: 'POST',
           headers: {
             Authorization: `Bearer ${idToken}`,
@@ -224,7 +225,7 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
           body: formData,
         });
       } else {
-        res = await fetch('/api/analyze-pdf?stream=1', {
+        res = await fetch(resolveApiUrl('/api/analyze-pdf?stream=1'), {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',

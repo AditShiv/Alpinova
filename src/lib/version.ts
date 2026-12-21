@@ -9,7 +9,7 @@
  */
 export const APP_VERSION_MAJOR = 2;
 export const APP_VERSION_MINOR = 18;
-export const APP_VERSION_PATCH = 1;
+export const APP_VERSION_PATCH = 2;
 
 const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
 

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { resolveApiUrl } from './lib/apiBase';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   Activity,
@@ -2528,7 +2529,7 @@ function WorkspaceApp({
       throw new Error('Authentication session expired. Please sign in again.');
     }
 
-    const res = await fetch('/api/translate-chapter?stream=1', {
+    const res = await fetch(resolveApiUrl('/api/translate-chapter?stream=1'), {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -2664,7 +2665,7 @@ function WorkspaceApp({
       formData.append('language', options.language);
       formData.append('sourceMode', 'pdf');
       formData.append('titleHint', course.title || '');
-      res = await fetch('/api/regenerate-chapter?stream=1', {
+      res = await fetch(resolveApiUrl('/api/regenerate-chapter?stream=1'), {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${idToken}`,
@@ -2672,7 +2673,7 @@ function WorkspaceApp({
         body: formData,
       });
     } else {
-      res = await fetch('/api/regenerate-chapter?stream=1', {
+      res = await fetch(resolveApiUrl('/api/regenerate-chapter?stream=1'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

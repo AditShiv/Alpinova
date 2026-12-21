@@ -1,3 +1,4 @@
+import { resolveApiUrl } from './apiBase';
 import { answerMascotWithLocalAi } from '../services/chapterModelService';
 
 export interface OllieChatMessage {
@@ -412,7 +413,7 @@ export async function askOllieWithSession(params: {
       return await runLocalFallback('Offline mode — answered via in-app local AI');
     }
 
-    const res = await fetch('/api/ask-mascot', {
+    const res = await fetch(resolveApiUrl('/api/ask-mascot'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

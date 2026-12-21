@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { resolveApiUrl } from '../lib/apiBase';
 import {
   ArrowLeft,
   CheckCircle2,
@@ -252,7 +253,7 @@ export const LyraRealtimeView: React.FC<LyraRealtimeViewProps> = ({
     setLoadingExternal(true);
     setExternalError(null);
     try {
-      const res = await fetch(`/api/music/discover?genre=${encodeURIComponent(genre)}`);
+      const res = await fetch(resolveApiUrl(`/api/music/discover?genre=${encodeURIComponent(genre)}`));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Could not load external songs.');
       const tracks: ExternalTrack[] = data.tracks || [];
@@ -277,7 +278,7 @@ export const LyraRealtimeView: React.FC<LyraRealtimeViewProps> = ({
     setLoadingExternal(true);
     setExternalError(null);
     try {
-      const res = await fetch(`/api/music/search?q=${encodeURIComponent(q)}&source=all`);
+      const res = await fetch(resolveApiUrl(`/api/music/search?q=${encodeURIComponent(q)}&source=all`));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || 'Search failed.');
       const tracks: ExternalTrack[] = data.tracks || [];
@@ -707,7 +708,7 @@ export const LyraRealtimeView: React.FC<LyraRealtimeViewProps> = ({
     setLyriaNotice(null);
 
     try {
-      const res = await fetch('/api/lyria-music', {
+      const res = await fetch(resolveApiUrl('/api/lyria-music'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ prompt: promptToUse }),

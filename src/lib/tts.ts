@@ -1,3 +1,4 @@
+import { resolveApiUrl } from './apiBase';
 import { MascotMood } from '../types/study';
 
 export interface SpeechState {
@@ -355,7 +356,7 @@ async function fetchServerCachedWavUrl(
 ): Promise<string | null> {
   if (typeof navigator !== 'undefined' && !navigator.onLine) return null;
   try {
-    const res = await fetch('/api/mascot-tts', {
+    const res = await fetch(resolveApiUrl('/api/mascot-tts'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -471,7 +472,7 @@ export async function preloadOllieSpeech(params: {
     const startTask = async () => {
       activePreloadCount += 1;
       try {
-        const res = await fetch('/api/mascot-tts', {
+        const res = await fetch(resolveApiUrl('/api/mascot-tts'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -658,7 +659,7 @@ export async function playOllieSpeech(params: {
 
     const audioCtx = getAudioContext();
     if (!audioCtx) {
-      const res = await fetch('/api/mascot-tts', {
+      const res = await fetch(resolveApiUrl('/api/mascot-tts'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ text: geminiText, mood, voiceName: 'Puck' }),
@@ -686,7 +687,7 @@ export async function playOllieSpeech(params: {
       await audioCtx.resume().catch(() => {});
     }
 
-    const res = await fetch('/api/mascot-tts-stream', {
+    const res = await fetch(resolveApiUrl('/api/mascot-tts-stream'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({

@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import firebaseConfig from '../../firebase-applet-config.json';
 import { isAdminUser } from '../lib/admin';
+import { resolveApiUrl } from '../lib/apiBase';
 import { formatUserError } from '../lib/errorMessages';
 import {
   FIRESTORE_FREE_TIER_CAPS,
@@ -130,7 +131,7 @@ export const AdminQuotaModal: React.FC<AdminQuotaModalProps> = ({
     setGeminiError(null);
     try {
       const token = await user.getIdToken();
-      const resp = await fetch('/api/admin/quota-status', {
+      const resp = await fetch(resolveApiUrl('/api/admin/quota-status'), {
         headers: { Authorization: `Bearer ${token}` },
       });
       const json = await resp.json().catch(() => ({}));
@@ -157,7 +158,7 @@ export const AdminQuotaModal: React.FC<AdminQuotaModalProps> = ({
     setGeminiError(null);
     try {
       const token = await user.getIdToken();
-      const resp = await fetch('/api/admin/quota-probe', {
+      const resp = await fetch(resolveApiUrl('/api/admin/quota-probe'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

@@ -3,11 +3,6 @@
   "appName": "Alpinova",
   "webDir": "dist",
   "server": {
-    "url": "https://ais-pre-2wsxy7aappnozdoqo7cxcu-638025522239.asia-east1.run.app",
-    "androidScheme": "https",
-    "cleartext": false,
-    "allowNavigation": [
-      "ais-pre-2wsxy7aappnozdoqo7cxcu-638025522239.asia-east1.run.app"
-    ]
+    "androidScheme": "https"
   }
 }

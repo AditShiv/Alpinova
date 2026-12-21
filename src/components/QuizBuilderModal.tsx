@@ -16,6 +16,7 @@ import {
   X,
 } from 'lucide-react';
 import { User } from 'firebase/auth';
+import { resolveApiUrl } from '../lib/apiBase';
 import { formatUserError } from '../lib/errorMessages';
 import {
   saveCustomChapterQuiz,
@@ -452,7 +453,7 @@ export const QuizBuilderModal: React.FC<QuizBuilderModalProps> = ({
         headers.Authorization = `Bearer ${token}`;
       }
 
-      const resp = await fetch('/api/generate-chapter-quiz', {
+      const resp = await fetch(resolveApiUrl('/api/generate-chapter-quiz'), {
         method: 'POST',
         headers,
         body: JSON.stringify({

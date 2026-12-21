@@ -9,6 +9,7 @@ import {
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
+import { resolveApiUrl } from '../lib/apiBase';
 import { formatUserError } from '../lib/errorMessages';
 import {
   getRecentGoogleCredentialForUser,
@@ -69,7 +70,7 @@ export const DeviceLoginAltView: React.FC<DeviceLoginAltViewProps> = ({
       setLookupLoading(true);
       setError(null);
       try {
-        const res = await fetch('/api/device-login/lookup', {
+        const res = await fetch(resolveApiUrl('/api/device-login/lookup'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -121,7 +122,7 @@ export const DeviceLoginAltView: React.FC<DeviceLoginAltViewProps> = ({
   const sendApprovalToServer = useCallback(
     async (targetUser: User, code: string, googleIdToken: string, googleAccessToken?: string) => {
       const firebaseIdToken = await targetUser.getIdToken(true);
-      const res = await fetch('/api/device-login/approve', {
+      const res = await fetch(resolveApiUrl('/api/device-login/approve'), {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',

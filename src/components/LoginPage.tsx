@@ -18,6 +18,7 @@ import {
   WifiOff,
 } from 'lucide-react';
 import { StreakFlameIcon } from './StreakFlameIcon';
+import { getPublicWebOrigin, isAndroidWebView as detectAndroidWebView, isNativeCapacitor, resolveApiUrl } from '../lib/apiBase';
 import { formatUserError } from '../lib/errorMessages';
 import { signInWithGoogle, signInWithGoogleCredential } from '../lib/firebase';
 import { useUiTheme } from '../lib/uiTheme';
@@ -88,7 +89,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 
   const cancelPairingSession = useCallback((sess: ActivePairingSession | null) => {
     if (!sess) return;
-    void fetch('/api/device-login/cancel', {
+    void fetch(resolveApiUrl('/api/device-login/cancel'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
@@ -104,13 +105,19 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     onClearExternalError?.();
     try {
       cancelPairingSession(pairingRef.current);
-      const res = await fetch('/api/device-login/create', {
+      const res = await fetch(resolveApiUrl('/api/device-login/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ requestedRole: selectedRole }),
       });
-      const data = await res.json().catch(() => ({}));
+      const contentType = res.headers.get('content-type') || '';
+      const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
       if (!res.ok || !data?.sessionId || !data?.code) {
+        if (isNativeCapacitor() && (res.status === 404 || !contentType.includes('application/json'))) {
+          throw new Error(
+            'Could not reach your live Alpinova server to generate a login code. Make sure your app is published and configured with its live backend URL.'
+          );
+        }
         throw new Error(data?.error || 'Could not start device pairing session.');
       }
       const nextSession: ActivePairingSession = {
@@ -122,7 +129,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       };
       setPairingSession(nextSession);
 
-      const origin = typeof window !== 'undefined' ? window.location.origin : '';
+      const origin = getPublicWebOrigin();
       const qrFullUrl = `${origin}${nextSession.qrPath}`;
       const dataUrl = await QRCode.toDataURL(qrFullUrl, {
         width: 220,
@@ -134,7 +141,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       });
       setQrDataUrl(dataUrl);
     } catch (err: any) {
-      setError(formatUserError(err, 'Unable to generate device login code right now.'));
+      setError(
+        isNativeCapacitor() && !err?.message
+          ? 'Could not reach your live Alpinova server to generate a login code. Check your connection and try again.'
+          : formatUserError(err, 'Unable to generate device login code right now.')
+      );
     } finally {
       setPairingLoading(false);
     }
@@ -176,7 +187,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const pollTimer = window.setInterval(async () => {
       if (cancelled || loading) return;
       try {
-        const res = await fetch('/api/device-login/poll', {
+        const res = await fetch(resolveApiUrl('/api/device-login/poll'), {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
@@ -216,15 +227,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     };
   }, [pairingSession, deviceLoginMode, loading, selectedRole, onSelectLoginRole]);
 
-  const isAndroidWebView = (() => {
-    if (typeof window === 'undefined') return false;
-    const cap = (window as any).Capacitor;
-    if (typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()) {
-      return true;
-    }
-    const ua = navigator.userAgent || '';
-    return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/\d/i.test(ua));
-  })();
+  const isAndroidWebView = detectAndroidWebView();
 
   async function handleGoogleLogin() {
     setLoading(true);
@@ -261,7 +264,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
   }
 
   const isTeacher = selectedRole === 'teacher';
-  const appOrigin = typeof window !== 'undefined' ? window.location.origin : '';
+  const appOrigin = getPublicWebOrigin();
   const altLoginUrl = `${appOrigin}/device-login-alt`;
   const mm = Math.floor(pairingRemainingSecs / 60);
   const ss = String(pairingRemainingSecs % 60).padStart(2, '0');
