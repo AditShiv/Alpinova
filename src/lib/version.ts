@@ -8,8 +8,8 @@
  * - Patch (+0.00.01): Bug fix, volume/UI tuning, copy edit, or reliability improvement.
  */
 export const APP_VERSION_MAJOR = 2;
-export const APP_VERSION_MINOR = 16;
-export const APP_VERSION_PATCH = 2;
+export const APP_VERSION_MINOR = 18;
+export const APP_VERSION_PATCH = 1;
 
 const pad2 = (n: number) => String(Math.max(0, Math.floor(n))).padStart(2, '0');
 

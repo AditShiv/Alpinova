@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { AlertCircle, CheckCircle2, Cpu, Eye, Folder, Languages, Loader2, Lock, Pencil, ShieldCheck, Tag, X } from 'lucide-react';
+import { AlertCircle, CheckCircle2, Cpu, Eye, FileText, Folder, Languages, Loader2, Lock, Pencil, RefreshCw, ShieldCheck, Sparkles, Tag, UploadCloud, X } from 'lucide-react';
 import {
   BANNER_COLOR_KEYS,
   BANNER_COLOR_STYLES,
@@ -11,6 +11,10 @@ import {
 import {
   CHAPTER_LANGUAGE_OPTIONS,
   ChapterLanguage,
+  ChapterRegenerateModel,
+  ChapterRegenerateProgress,
+  ChapterRegenerateSourceMode,
+  ChapterRegenerateThinkingLevel,
   ChapterTranslateProgress,
   formatTranslatorModelName,
   TRANSLATOR_PRIMARY_MODEL,
@@ -180,7 +184,48 @@ interface EditCourseModalProps {
     targetLanguage: ChapterLanguage,
     onProgress?: (progress: ChapterTranslateProgress) => void
   ) => Promise<{ course: StudyCourse; modelUsed?: string; modelsUsed?: string[] }>;
+  onRegenerate?: (
+    course: StudyCourse,
+    options: {
+      model: ChapterRegenerateModel;
+      thinkingLevel: ChapterRegenerateThinkingLevel;
+      language: ChapterLanguage;
+      sourceMode: ChapterRegenerateSourceMode;
+      pdfFile?: File | null;
+      textContent?: string;
+    },
+    onProgress?: (progress: ChapterRegenerateProgress) => void
+  ) => Promise<{ course: StudyCourse; modelUsed: string; fallbackActive?: boolean; fallbackFrom?: string }>;
 }
+
+const REGENERATE_MODEL_OPTIONS: ReadonlyArray<{
+  id: ChapterRegenerateModel;
+  label: string;
+}> = [
+  { id: 'gemini-helium', label: 'Gemini Helium (Fast & Smart · Falls back to Hydrogen)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini Hydrogen (Deep Reasoning · No further fallback)' },
+];
+
+const REGENERATE_THINKING_HELIUM: ReadonlyArray<{
+  id: ChapterRegenerateThinkingLevel;
+  label: string;
+}> = [
+  { id: 'minimal', label: 'Minimal · Ultra-Fast' },
+  { id: 'low', label: 'Low · Fast' },
+  { id: 'medium', label: 'Medium · Balanced (Recommended)' },
+  { id: 'high', label: 'High · Deep' },
+  { id: 'xhigh', label: 'X-High · Maximum' },
+];
+
+const REGENERATE_THINKING_HYDROGEN: ReadonlyArray<{
+  id: ChapterRegenerateThinkingLevel;
+  label: string;
+}> = [
+  { id: 'low', label: 'Low · Fastest' },
+  { id: 'medium', label: 'Medium · Balanced (Recommended)' },
+  { id: 'high', label: 'High · Deep' },
+  { id: 'xhigh', label: 'X-High · Maximum' },
+];
 
 export const EditCourseModal: React.FC<EditCourseModalProps> = ({
   course,
@@ -188,6 +233,7 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
   onClose,
   onSave,
   onTranslate,
+  onRegenerate,
 }) => {
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
@@ -209,6 +255,22 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
   const [translateChunkLabel, setTranslateChunkLabel] = useState('');
   const [translateFallbackFrom, setTranslateFallbackFrom] = useState<string | null>(null);
   const [translateSuccess, setTranslateSuccess] = useState<string | null>(null);
+
+  // Regenerate chapter state (Gemini Helium -> Gemini Hydrogen only)
+  const regenPdfInputRef = useRef<HTMLInputElement>(null);
+  const [regenModel, setRegenModel] = useState<ChapterRegenerateModel>('gemini-helium');
+  const [regenThinking, setRegenThinking] = useState<ChapterRegenerateThinkingLevel>('medium');
+  const [regenLanguage, setRegenLanguage] = useState<ChapterLanguage>('English');
+  const [regenSourceMode, setRegenSourceMode] = useState<ChapterRegenerateSourceMode>('existing');
+  const [regenPdfFile, setRegenPdfFile] = useState<File | null>(null);
+  const [regenText, setRegenText] = useState('');
+  const [regenerating, setRegenerating] = useState(false);
+  const [regenPercent, setRegenPercent] = useState(0);
+  const [regenStage, setRegenStage] = useState('');
+  const [regenActiveModel, setRegenActiveModel] = useState<string>('gemini-helium');
+  const [regenFallbackFrom, setRegenFallbackFrom] = useState<string | null>(null);
+  const [regenSuccess, setRegenSuccess] = useState<string | null>(null);
+
   const lastCourseIdRef = useRef<string | null>(null);
 
   useEffect(() => {
@@ -238,12 +300,104 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
       setTranslateChunkLabel('');
       setTranslateFallbackFrom(null);
       setTranslateSuccess(null);
+
+      setRegenModel('gemini-helium');
+      setRegenThinking('medium');
+      setRegenLanguage('English');
+      setRegenSourceMode('existing');
+      setRegenPdfFile(null);
+      setRegenText('');
+      setRegenerating(false);
+      setRegenPercent(0);
+      setRegenStage('');
+      setRegenActiveModel('gemini-helium');
+      setRegenFallbackFrom(null);
+      setRegenSuccess(null);
     }
   }, [course]);
 
   if (!course) return null;
 
-  const isBusy = saving || translating;
+  const isBusy = saving || translating || regenerating;
+
+  function handleRegenPdfPick(file: File | undefined) {
+    if (!file) return;
+    if (file.type !== 'application/pdf' && !file.name.toLowerCase().endsWith('.pdf')) {
+      setError('Please select a valid PDF (.pdf) document.');
+      return;
+    }
+    if (file.size > 20 * 1024 * 1024) {
+      setError('PDF exceeds the 20 MB limit. Please upload a smaller PDF.');
+      return;
+    }
+    setError(null);
+    setRegenPdfFile(file);
+  }
+
+  async function handleRegenerate() {
+    if (!course || !onRegenerate || isBusy) return;
+    setError(null);
+    setRegenSuccess(null);
+
+    if (regenSourceMode === 'pdf' && !regenPdfFile) {
+      setError('Please choose a PDF file or switch source to Existing Chapter.');
+      return;
+    }
+    if (regenSourceMode === 'text' && regenText.trim().length < 80) {
+      setError('Please paste at least 80 characters of source text to regenerate.');
+      return;
+    }
+
+    setRegenerating(true);
+    setRegenPercent(6);
+    setRegenActiveModel(regenModel);
+    setRegenFallbackFrom(null);
+    setRegenStage(
+      `Preparing regeneration with ${formatTranslatorModelName(regenModel)} (${regenLanguage})...`
+    );
+
+    try {
+      const result = await onRegenerate(
+        course,
+        {
+          model: regenModel,
+          thinkingLevel: regenThinking,
+          language: regenLanguage,
+          sourceMode: regenSourceMode,
+          pdfFile: regenSourceMode === 'pdf' ? regenPdfFile : null,
+          textContent: regenSourceMode === 'text' ? regenText.trim() : undefined,
+        },
+        (progress) => {
+          setRegenPercent(progress.percent);
+          if (progress.stage) setRegenStage(progress.stage);
+          if (progress.model) setRegenActiveModel(progress.model);
+          setRegenFallbackFrom(progress.fallbackFrom || null);
+        }
+      );
+
+      setRegenActiveModel(result.modelUsed);
+      setRegenFallbackFrom(null);
+      setRegenPercent(100);
+      setRegenStage(`Regenerated in ${regenLanguage} & saved to Firebase for all users`);
+      setRegenSuccess(
+        `Chapter regenerated with ${formatTranslatorModelName(result.modelUsed)}${
+          result.fallbackActive ? ' (fallback from Gemini Helium)' : ''
+        } in ${regenLanguage} and saved to Firebase.`
+      );
+      if (result.course.title) setTitle(result.course.title);
+      if (result.course.difficulty) setDifficulty(result.course.difficulty);
+      if (result.course.estimatedMinutes) setEstimatedMinutes(String(result.course.estimatedMinutes));
+      if (result.course.sourceFileName) setSourceFileName(result.course.sourceFileName);
+      if (result.course.summary?.overview) setOverview(result.course.summary.overview);
+    } catch (err: any) {
+      setRegenStage('');
+      setError(
+        err?.message || 'Please try again later, no models are currently available.'
+      );
+    } finally {
+      setRegenerating(false);
+    }
+  }
 
   async function handleTranslate() {
     if (!course || !onTranslate || isBusy) return;
@@ -570,6 +724,266 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
                 <div className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
                   <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600" />
                   <span>{translateSuccess}</span>
+                </div>
+              )}
+            </div>
+          )}
+
+          {onRegenerate && (
+            <div className="p-3.5 rounded-xl bg-slate-50 border border-indigo-200/80 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <label className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-900">
+                  <Sparkles className="w-3.5 h-3.5 text-indigo-600" />
+                  <span>Regenerate Chapter with Better AI</span>
+                </label>
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-indigo-50 border border-indigo-200 text-[10px] font-semibold text-indigo-800">
+                  <ShieldCheck className="w-3 h-3 shrink-0" />
+                  <span>Helium / Hydrogen Only</span>
+                </span>
+              </div>
+              <p className="text-[11px] text-slate-600 leading-relaxed">
+                Rebuild this chapter&apos;s notes, key concepts, study guide, quizzes, flashcards, and mastery climb in higher quality. Gemini Helium falls back only to Gemini Hydrogen—no other fallback models are used.
+              </p>
+
+              {/* Source Mode Selector: Existing Chapter / Optional PDF / Paste Text */}
+              <div className="grid grid-cols-3 gap-1.5">
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setRegenSourceMode('existing')}
+                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                    regenSourceMode === 'existing'
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <RefreshCw className="w-3 h-3 shrink-0" />
+                  <span>Current</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setRegenSourceMode('pdf')}
+                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                    regenSourceMode === 'pdf'
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <UploadCloud className="w-3 h-3 shrink-0" />
+                  <span>PDF</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={isBusy}
+                  onClick={() => setRegenSourceMode('text')}
+                  className={`flex items-center justify-center gap-1 px-2 py-1.5 rounded-lg border text-[11px] font-semibold transition-all cursor-pointer disabled:opacity-50 ${
+                    regenSourceMode === 'text'
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                      : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                  }`}
+                >
+                  <FileText className="w-3 h-3 shrink-0" />
+                  <span>Text</span>
+                </button>
+              </div>
+
+              {regenSourceMode === 'existing' && (
+                <p className="text-[11px] text-slate-500 bg-white border border-slate-200 rounded-lg px-3 py-2">
+                  Uses the chapter&apos;s current notes, concepts, and questions as the reference—no re-upload needed.
+                </p>
+              )}
+
+              {regenSourceMode === 'pdf' && (
+                <div className="bg-white border border-dashed border-indigo-300 rounded-lg p-3 space-y-2">
+                  <input
+                    ref={regenPdfInputRef}
+                    type="file"
+                    accept="application/pdf,.pdf"
+                    disabled={isBusy}
+                    onChange={(e) => handleRegenPdfPick(e.target.files?.[0])}
+                    className="hidden"
+                  />
+                  {regenPdfFile ? (
+                    <div className="flex items-center justify-between gap-2 text-xs">
+                      <span className="truncate font-semibold text-slate-800">
+                        {regenPdfFile.name}{' '}
+                        <span className="font-normal text-slate-500">
+                          ({(regenPdfFile.size / (1024 * 1024)).toFixed(2)} MB)
+                        </span>
+                      </span>
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => {
+                          setRegenPdfFile(null);
+                          if (regenPdfInputRef.current) regenPdfInputRef.current.value = '';
+                        }}
+                        className="text-[11px] font-semibold text-rose-600 hover:text-rose-700 cursor-pointer shrink-0 disabled:opacity-50"
+                      >
+                        Remove
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => regenPdfInputRef.current?.click()}
+                      className="w-full flex items-center justify-center gap-2 py-2 text-xs font-semibold text-indigo-700 hover:text-indigo-800 cursor-pointer disabled:opacity-50"
+                    >
+                      <UploadCloud className="w-4 h-4 shrink-0" />
+                      <span>Choose PDF File (optional, max 20 MB)</span>
+                    </button>
+                  )}
+                </div>
+              )}
+
+              {regenSourceMode === 'text' && (
+                <textarea
+                  rows={4}
+                  disabled={isBusy}
+                  value={regenText}
+                  onChange={(e) => setRegenText(e.target.value)}
+                  placeholder="Paste textbook text, lecture notes, or chapter excerpt (at least 80 characters)..."
+                  className="w-full px-3 py-2 text-xs bg-white border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-600"
+                />
+              )}
+
+              {/* Model Selection (ONLY Gemini Helium & Gemini Hydrogen) */}
+              <div className="space-y-2">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    AI Model
+                  </label>
+                  <select
+                    disabled={isBusy}
+                    value={regenModel}
+                    onChange={(e) => {
+                      const nextModel = e.target.value as ChapterRegenerateModel;
+                      setRegenModel(nextModel);
+                      setRegenActiveModel(nextModel);
+                      if (nextModel === 'gemini-4-hydrogen' && regenThinking === 'minimal') {
+                        setRegenThinking('low');
+                      }
+                    }}
+                    aria-label="Regenerate AI model"
+                    className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-800"
+                  >
+                    {REGENERATE_MODEL_OPTIONS.map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Thinking Level
+                    </label>
+                    <select
+                      disabled={isBusy}
+                      value={regenThinking}
+                      onChange={(e) =>
+                        setRegenThinking(e.target.value as ChapterRegenerateThinkingLevel)
+                      }
+                      aria-label="Regenerate thinking level"
+                      className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-800"
+                    >
+                      {(regenModel === 'gemini-helium'
+                        ? REGENERATE_THINKING_HELIUM
+                        : REGENERATE_THINKING_HYDROGEN
+                      ).map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-slate-700 mb-1">
+                      Output Language
+                    </label>
+                    <select
+                      disabled={isBusy}
+                      value={regenLanguage}
+                      onChange={(e) => setRegenLanguage(e.target.value as ChapterLanguage)}
+                      aria-label="Regenerate chapter language"
+                      className="w-full px-3 py-2 text-xs font-semibold bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-600 text-slate-800"
+                    >
+                      {CHAPTER_LANGUAGE_OPTIONS.map((opt) => (
+                        <option key={opt.id} value={opt.id}>
+                          {opt.selectLabel}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+
+              {(regenerating || regenSuccess) && (
+                <div className="rounded-lg bg-white border border-slate-200 px-3 py-2.5 space-y-1.5">
+                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                    <span className="inline-flex items-center gap-1.5 font-semibold text-slate-700 min-w-0">
+                      <Cpu
+                        className={`w-3.5 h-3.5 shrink-0 ${
+                          regenerating ? 'text-indigo-600 animate-pulse' : 'text-emerald-600'
+                        }`}
+                      />
+                      <span className="truncate">
+                        {regenerating
+                          ? `Current AI: ${formatTranslatorModelName(regenActiveModel)}`
+                          : `Used: ${formatTranslatorModelName(regenActiveModel)}`}
+                      </span>
+                    </span>
+                    <span className="font-mono text-[10px] text-slate-500 shrink-0">
+                      {regenerating ? `${regenPercent}%` : '100%'}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-600 truncate">
+                    {regenStage || `Regenerating in ${regenLanguage}...`}
+                  </p>
+                  {regenerating && (
+                    <div className="h-1.5 bg-slate-200 rounded-full overflow-hidden">
+                      <div
+                        className="h-full bg-indigo-600 transition-all duration-300"
+                        style={{ width: `${Math.max(4, regenPercent)}%` }}
+                      />
+                    </div>
+                  )}
+                  {regenerating && regenFallbackFrom && (
+                    <p className="text-[10px] text-amber-700">
+                      Switched from {formatTranslatorModelName(regenFallbackFrom)} to{' '}
+                      {formatTranslatorModelName(regenActiveModel)}
+                    </p>
+                  )}
+                </div>
+              )}
+
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={handleRegenerate}
+                className="w-full inline-flex items-center justify-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-indigo-600 rounded-xl hover:bg-indigo-700 disabled:opacity-50 cursor-pointer"
+              >
+                {regenerating ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Sparkles className="w-3.5 h-3.5" />
+                )}
+                <span>
+                  {regenerating
+                    ? 'Regenerating Chapter...'
+                    : `Regenerate Chapter with ${formatTranslatorModelName(regenModel)}`}
+                </span>
+              </button>
+
+              {regenSuccess && (
+                <div className="flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                  <CheckCircle2 className="w-3.5 h-3.5 shrink-0 mt-0.5 text-emerald-600" />
+                  <span>{regenSuccess}</span>
                 </div>
               )}
             </div>

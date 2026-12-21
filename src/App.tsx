@@ -107,7 +107,14 @@ import {
 } from './components/WindowsExplorerLibrary';
 import { YearOverview2026Modal } from './components/YearOverview2026Modal';
 import { isAdminUser } from './lib/admin';
-import { ChapterLanguage, ChapterTranslateProgress } from './lib/chapterLanguage';
+import {
+  ChapterLanguage,
+  ChapterRegenerateModel,
+  ChapterRegenerateProgress,
+  ChapterRegenerateSourceMode,
+  ChapterRegenerateThinkingLevel,
+  ChapterTranslateProgress,
+} from './lib/chapterLanguage';
 import { BannerColorKey } from './lib/cornerBanners';
 import { formatUserError, isFirestoreAssertionError } from './lib/errorMessages';
 import { auth, markFirestoreMemoryFallbackNeeded, recoverCorruptedFirestoreCache, signOutUser } from './lib/firebase';
@@ -223,6 +230,7 @@ import {
   RoleMismatchError,
   saveGeneratedCourse,
   saveProfileSnapshotLocally,
+  saveRegeneratedSharedCourseContent,
   saveTranslatedSharedCourseContent,
   setCourseReleasedStatus,
   setFolderReleasedStatus,
@@ -2627,6 +2635,179 @@ function WorkspaceApp({
     return { course: savedCourse, modelUsed, modelsUsed };
   }
 
+  async function handleRegenerateCourse(
+    course: StudyCourse,
+    options: {
+      model: ChapterRegenerateModel;
+      thinkingLevel: ChapterRegenerateThinkingLevel;
+      language: ChapterLanguage;
+      sourceMode: ChapterRegenerateSourceMode;
+      pdfFile?: File | null;
+      textContent?: string;
+    },
+    onProgress?: (progress: ChapterRegenerateProgress) => void
+  ): Promise<{ course: StudyCourse; modelUsed: string; fallbackActive?: boolean; fallbackFrom?: string }> {
+    if (!authUser || !isAdmin) {
+      throw new Error('Curator permission is required to regenerate chapters.');
+    }
+    const idToken = await auth.currentUser?.getIdToken();
+    if (!idToken) {
+      throw new Error('Authentication session expired. Please sign in again.');
+    }
+
+    let res: Response;
+    if (options.sourceMode === 'pdf' && options.pdfFile) {
+      const formData = new FormData();
+      formData.append('file', options.pdfFile);
+      formData.append('model', options.model);
+      formData.append('thinkingLevel', options.thinkingLevel);
+      formData.append('language', options.language);
+      formData.append('sourceMode', 'pdf');
+      formData.append('titleHint', course.title || '');
+      res = await fetch('/api/regenerate-chapter?stream=1', {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: formData,
+      });
+    } else {
+      res = await fetch('/api/regenerate-chapter?stream=1', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+        },
+        body: JSON.stringify({
+          model: options.model,
+          thinkingLevel: options.thinkingLevel,
+          language: options.language,
+          sourceMode: options.sourceMode,
+          ...(options.sourceMode === 'text'
+            ? { textContent: options.textContent || '' }
+            : { course }),
+          titleHint: course.title || '',
+        }),
+      });
+    }
+
+    const contentType = res.headers.get('content-type') || '';
+    if (!res.ok && !contentType.includes('ndjson')) {
+      const errBody = await res.json().catch(() => null);
+      throw new Error(
+        errBody?.error || 'Please try again later, no models are currently available.'
+      );
+    }
+
+    let regeneratedPayload: any = null;
+    let modelUsed: string = options.model;
+    let fallbackActive = false;
+    let fallbackFrom: string | undefined;
+    let updatedSourceFileName: string | undefined;
+
+    if (contentType.includes('ndjson') && res.body) {
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        const lines = buffer.split('\n');
+        buffer = lines.pop() ?? '';
+        for (const rawLine of lines) {
+          const line = rawLine.trim();
+          if (!line) continue;
+          let evt: any;
+          try {
+            evt = JSON.parse(line);
+          } catch {
+            continue;
+          }
+          if (evt.type === 'progress') {
+            if (typeof evt.model === 'string' && evt.model) modelUsed = evt.model;
+            if (typeof evt.fallbackActive === 'boolean') fallbackActive = evt.fallbackActive;
+            if (typeof evt.fallbackFrom === 'string') fallbackFrom = evt.fallbackFrom;
+            onProgress?.({
+              percent: Number(evt.percent) || 0,
+              stage: String(evt.stage || 'Regenerating...'),
+              etaSeconds: typeof evt.etaSeconds === 'number' ? evt.etaSeconds : undefined,
+              model: typeof evt.model === 'string' ? evt.model : undefined,
+              fallbackActive: typeof evt.fallbackActive === 'boolean' ? evt.fallbackActive : undefined,
+              fallbackFrom: typeof evt.fallbackFrom === 'string' ? evt.fallbackFrom : undefined,
+            });
+          } else if (evt.type === 'error') {
+            throw new Error(
+              evt.error || 'Please try again later, no models are currently available.'
+            );
+          } else if (evt.type === 'complete') {
+            regeneratedPayload = evt.data;
+            if (typeof evt.modelUsed === 'string' && evt.modelUsed) modelUsed = evt.modelUsed;
+            if (typeof evt.fallbackActive === 'boolean') fallbackActive = evt.fallbackActive;
+            if (typeof evt.fallbackFrom === 'string') fallbackFrom = evt.fallbackFrom;
+            if (typeof evt.sourceFileName === 'string') updatedSourceFileName = evt.sourceFileName;
+          }
+        }
+      }
+      if (buffer.trim()) {
+        try {
+          const evt = JSON.parse(buffer.trim());
+          if (evt.type === 'error') {
+            throw new Error(
+              evt.error || 'Please try again later, no models are currently available.'
+            );
+          }
+          if (evt.type === 'complete') {
+            regeneratedPayload = evt.data;
+            if (typeof evt.modelUsed === 'string' && evt.modelUsed) modelUsed = evt.modelUsed;
+            if (typeof evt.fallbackActive === 'boolean') fallbackActive = evt.fallbackActive;
+            if (typeof evt.fallbackFrom === 'string') fallbackFrom = evt.fallbackFrom;
+            if (typeof evt.sourceFileName === 'string') updatedSourceFileName = evt.sourceFileName;
+          }
+        } catch (err) {
+          if (err instanceof Error && err.message && !regeneratedPayload) {
+            throw err;
+          }
+        }
+      }
+    } else {
+      const jsonBody = await res.json();
+      regeneratedPayload = jsonBody?.data ?? jsonBody;
+      if (typeof jsonBody?.modelUsed === 'string' && jsonBody.modelUsed) {
+        modelUsed = jsonBody.modelUsed;
+      }
+      if (typeof jsonBody?.fallbackActive === 'boolean') {
+        fallbackActive = jsonBody.fallbackActive;
+      }
+      if (typeof jsonBody?.sourceFileName === 'string') {
+        updatedSourceFileName = jsonBody.sourceFileName;
+      }
+    }
+
+    if (!regeneratedPayload) {
+      throw new Error('Please try again later, no models are currently available.');
+    }
+
+    onProgress?.({
+      percent: 96,
+      stage: 'Saving regenerated chapter to Firebase for all users...',
+      model: modelUsed,
+      fallbackActive,
+      fallbackFrom,
+    });
+
+    const savedCourse = await saveRegeneratedSharedCourseContent(course, regeneratedPayload, {
+      sourceFileName: updatedSourceFileName,
+    });
+
+    setSharedCourses((prev) =>
+      prev.map((c) => (c.id === savedCourse.id ? savedCourse : c))
+    );
+    setEditingCourse((prev) => (prev && prev.id === savedCourse.id ? savedCourse : prev));
+
+    return { course: savedCourse, modelUsed, fallbackActive, fallbackFrom };
+  }
+
   async function handleSaveFolder(
     state: FolderModalState,
     name: string,
@@ -4305,6 +4486,7 @@ function WorkspaceApp({
             onClose={() => setEditingCourse(null)}
             onSave={handleSaveCourseEdits}
             onTranslate={handleTranslateCourse}
+            onRegenerate={handleRegenerateCourse}
           />
 
           <FolderEditModal

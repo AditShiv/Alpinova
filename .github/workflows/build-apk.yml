@@ -62,6 +62,20 @@ jobs:
             cp public/assets/aistudio/1797680778395_8067af74.png android/app/src/main/res/drawable/widget_bg_ollie.png
           fi
 
+      - name: Replace Android app launcher icon and splash screen with Alpinova logo
+        run: |
+          rm -f android/app/src/main/res/drawable-v24/ic_launcher_foreground.xml
+          rm -f android/app/src/main/res/drawable/ic_launcher_foreground.xml
+          rm -f android/app/src/main/res/drawable/ic_launcher_background.xml
+          rm -f android/app/src/main/res/mipmap-*/ic_launcher*.png
+          rm -f android/app/src/main/res/mipmap-anydpi-v26/ic_launcher*.xml
+          cp -r native-widget/icons/. android/app/src/main/res/
+          for dir in android/app/src/main/res/drawable-port-* android/app/src/main/res/drawable-land-*; do
+            if [ -d "$dir" ]; then
+              cp native-widget/icons/drawable/splash.png "$dir/splash.png"
+            fi
+          done
+
       - name: Register widget receiver, strings, and instant refresh hook
         run: |
           node -e '

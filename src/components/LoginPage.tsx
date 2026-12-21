@@ -216,6 +216,16 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     };
   }, [pairingSession, deviceLoginMode, loading, selectedRole, onSelectLoginRole]);
 
+  const isAndroidWebView = (() => {
+    if (typeof window === 'undefined') return false;
+    const cap = (window as any).Capacitor;
+    if (typeof cap?.isNativePlatform === 'function' && cap.isNativePlatform()) {
+      return true;
+    }
+    const ua = navigator.userAgent || '';
+    return /; wv\)/i.test(ua) || (/Android/i.test(ua) && /Version\/\d/i.test(ua));
+  })();
+
   async function handleGoogleLogin() {
     setLoading(true);
     setError(null);
@@ -224,7 +234,20 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     try {
       await signInWithGoogle();
     } catch (err: any) {
-      setError(formatUserError(err, 'Sign-in was cancelled or blocked. Please try again.'));
+      const code = String(err?.code || '').toLowerCase();
+      const msg = String(err?.message || '').toLowerCase();
+      if (
+        isAndroidWebView ||
+        code.includes('popup-blocked') ||
+        code.includes('operation-not-supported') ||
+        msg.includes('disallowed_useragent')
+      ) {
+        setError(
+          'Google blocked direct sign-in inside the app browser. Tap "Code at /device-login-alt" or "Scan QR Code" below, open the link in Chrome, and approve to sign in right away.'
+        );
+      } else {
+        setError(formatUserError(err, 'Sign-in was cancelled or blocked. Please try again.'));
+      }
       setLoading(false);
     }
   }
@@ -387,6 +410,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({
             Each Google email is permanently linked to either a Student or Teacher account and cannot switch roles later.
           </p>
 
+          {isAndroidWebView && (
+            <div className="mt-3 p-3 rounded-xl bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+              <strong className="font-semibold">Using the Android app?</strong> If Google blocks the pop-up above, tap <strong className="font-semibold">Code at /device-login-alt</strong> or <strong className="font-semibold">Scan QR Code</strong> below and approve sign-in in Chrome.
+            </div>
+          )}
+
           {/* 2 Alternate Cross-Device Sign-In Options */}
           <div className="mt-5 pt-5 border-t border-slate-200 space-y-3">
             <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
@@ -501,7 +530,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({
                       <div className="flex items-center gap-2 p-2.5 rounded-xl bg-white border border-slate-200">
                         <Link2 className="w-3.5 h-3.5 text-sky-600 shrink-0" />
                         <a
-                          href="/device-login-alt"
+                          href={altLoginUrl}
                           target="_blank"
                           rel="noopener noreferrer"
                           className="text-xs font-mono text-sky-700 hover:underline truncate flex-1"

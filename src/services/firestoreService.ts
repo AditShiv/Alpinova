@@ -2743,6 +2743,86 @@ export async function saveTranslatedSharedCourseContent(
   }
 }
 
+export async function saveRegeneratedSharedCourseContent(
+  course: StudyCourse,
+  regenerated: {
+    title?: string;
+    subject?: string;
+    difficulty?: DifficultyLevel;
+    estimatedMinutes?: number;
+    summary: CourseSummary;
+    keyConcepts: KeyConcept[];
+    studyGuide: StudyGuide;
+    practiceQuiz: PracticeQuestion[];
+    gamifiedCourse: GamifiedCourse;
+    flashcards?: GeneratedFlashcardDraft[];
+    flashcardDrafts?: GeneratedFlashcardDraft[];
+  },
+  options?: {
+    sourceFileName?: string;
+  }
+): Promise<StudyCourse> {
+  const coursePath = `courses/${course.id}`;
+  const cleanedTitle = (regenerated.title || '').trim().slice(0, 160) || course.title;
+  const cleanedDifficulty: DifficultyLevel =
+    regenerated.difficulty === 'Introductory' ||
+    regenerated.difficulty === 'Intermediate' ||
+    regenerated.difficulty === 'Advanced'
+      ? regenerated.difficulty
+      : course.difficulty;
+  const cleanedMinutes = Math.max(
+    1,
+    Math.min(2000, Math.round(Number(regenerated.estimatedMinutes) || course.estimatedMinutes || 20))
+  );
+  const cleanedSourceFileName = (options?.sourceFileName || '').trim().slice(0, 200) || course.sourceFileName;
+  const cleanedConcepts = (regenerated.keyConcepts || []).slice(0, 30);
+  const cleanedQuiz = (regenerated.practiceQuiz || []).slice(0, 30);
+  const rawDrafts = regenerated.flashcardDrafts || regenerated.flashcards || [];
+  const cleanedDrafts = rawDrafts.slice(0, 60).map((d, idx) => ({
+    id: String(d.id || `fc_${idx + 1}`).slice(0, 80),
+    front: String(d.front || 'Prompt').trim().slice(0, 600) || 'Prompt',
+    back: String(d.back || 'Answer').trim().slice(0, 1200) || 'Answer',
+    hint: String(d.hint || '').trim().slice(0, 400),
+    conceptTag: String(d.conceptTag || '').trim().slice(0, 80),
+  }));
+
+  const updatePayload: Record<string, unknown> = {
+    title: cleanedTitle,
+    difficulty: cleanedDifficulty,
+    estimatedMinutes: cleanedMinutes,
+    sourceFileName: cleanedSourceFileName,
+    summary: regenerated.summary,
+    keyConcepts: cleanedConcepts,
+    studyGuide: regenerated.studyGuide,
+    practiceQuiz: cleanedQuiz,
+    gamifiedCourse: regenerated.gamifiedCourse,
+    flashcardDrafts: cleanedDrafts,
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    await updateDoc(doc(db, 'courses', course.id), updatePayload);
+    const updatedCourse: StudyCourse = {
+      ...course,
+      title: cleanedTitle,
+      difficulty: cleanedDifficulty,
+      estimatedMinutes: cleanedMinutes,
+      sourceFileName: cleanedSourceFileName,
+      summary: regenerated.summary,
+      keyConcepts: cleanedConcepts,
+      studyGuide: regenerated.studyGuide,
+      practiceQuiz: cleanedQuiz,
+      gamifiedCourse: regenerated.gamifiedCourse,
+      flashcardDrafts: cleanedDrafts,
+      updatedAt: makeLocalTimestampObj(),
+    };
+    await upsertCourseInLocalSnapshotAndEmit(updatedCourse);
+    return updatedCourse;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, coursePath);
+  }
+}
+
 export async function updateAdminFlashcardText(
   uid: string,
   card: Flashcard,

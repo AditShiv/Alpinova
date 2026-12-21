@@ -1,5 +1,6 @@
 package com.alpinova.app
 
+import android.app.AlarmManager
 import android.app.PendingIntent
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
@@ -10,6 +11,7 @@ import android.graphics.Color
 import android.widget.RemoteViews
 import java.text.NumberFormat
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
@@ -89,7 +91,16 @@ class MyWidgetProvider : AppWidgetProvider() {
                 practicedFlag
             }
 
+            val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+            val showSadOllie = !practicedToday && currentHour >= 15
+
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
+
+            // Switch background artwork: existing Ollie if practiced today or before 3 PM; sad Ollie at/after 3 PM if not practiced
+            views.setImageViewResource(
+                R.id.widget_bg_image,
+                if (showSadOllie) R.drawable.widget_bg_ollie_sad else R.drawable.widget_bg_ollie
+            )
 
             // Streak count + unit label
             views.setTextViewText(R.id.widget_streak_count, streakDays.toString())
@@ -189,6 +200,43 @@ class MyWidgetProvider : AppWidgetProvider() {
             views.setOnClickPendingIntent(R.id.widget_root, pendingIntent)
 
             appWidgetManager.updateAppWidget(appWidgetId, views)
+            scheduleNextBoundaryRefresh(context)
+        }
+
+        private fun scheduleNextBoundaryRefresh(context: Context) {
+            try {
+                val alarmManager =
+                    context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+                val now = Calendar.getInstance()
+                val next = Calendar.getInstance().apply {
+                    if (now.get(Calendar.HOUR_OF_DAY) < 15) {
+                        // Trigger today at 3:00 PM to swap to sad Ollie if lesson isn't done yet
+                        set(Calendar.HOUR_OF_DAY, 15)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 5)
+                        set(Calendar.MILLISECOND, 0)
+                    } else {
+                        // Trigger tomorrow at midnight to reset practiced-today state
+                        add(Calendar.DAY_OF_YEAR, 1)
+                        set(Calendar.HOUR_OF_DAY, 0)
+                        set(Calendar.MINUTE, 0)
+                        set(Calendar.SECOND, 5)
+                        set(Calendar.MILLISECOND, 0)
+                    }
+                }
+                val refreshIntent = Intent(context, MyWidgetProvider::class.java).apply {
+                    action = ACTION_REFRESH_WIDGET
+                }
+                val pendingRefresh = PendingIntent.getBroadcast(
+                    context,
+                    9001,
+                    refreshIntent,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+                )
+                alarmManager.set(AlarmManager.RTC, next.timeInMillis, pendingRefresh)
+            } catch (_: Exception) {
+                // Non-fatal; periodic updatePeriodMillis will still refresh the widget
+            }
         }
     }
 }

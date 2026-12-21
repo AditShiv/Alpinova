@@ -41,8 +41,12 @@ interface PdfUploadModalProps {
 
 const STUDY_GOALS: StudyGoal[] = ['Deep Mastery', 'Exam Prep', 'Quick Review'];
 
+type ThinkingLevelOption = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
 const MODEL_OPTIONS = [
   { id: 'auto', label: 'Auto (Best Non-Lite Models First)' },
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen · Deep Reasoning' },
+  { id: 'gemini-helium', label: 'Gemini Helium · Fast & Smart (Gemini 4)' },
   { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview · Primary' },
   { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash · Flagship Flash' },
   { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash · High Capability' },
@@ -52,6 +56,33 @@ const MODEL_OPTIONS = [
   { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite · Lite Fallback' },
   { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite · Lite Fallback' },
 ] as const;
+
+const HYDROGEN_THINKING_OPTIONS: ReadonlyArray<{
+  id: ThinkingLevelOption;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'low', label: 'Low · Fastest', hint: 'Quick extraction with light reasoning and lowest token use.' },
+  { id: 'medium', label: 'Medium · Balanced (Recommended)', hint: 'Best speed and accuracy balance for notes, quizzes & flashcards.' },
+  { id: 'high', label: 'High · Deep (Default)', hint: 'Full standard reasoning depth for dense or technical chapters.' },
+  { id: 'xhigh', label: 'X-High · Maximum', hint: 'Deepest multi-step reasoning for complex STEM & textbook proofs (slower).' },
+];
+
+const HELIUM_THINKING_OPTIONS: ReadonlyArray<{
+  id: ThinkingLevelOption;
+  label: string;
+  hint: string;
+}> = [
+  { id: 'minimal', label: 'Minimal · Ultra-Fast', hint: 'Near-off thinking for fastest drafts on clean text chapters.' },
+  { id: 'low', label: 'Low · Fast', hint: 'Low latency and token cost while keeping accurate structure.' },
+  { id: 'medium', label: 'Medium · Balanced (Recommended)', hint: 'Great speed/quality sweet spot for study guides & climb lessons.' },
+  { id: 'high', label: 'High · Deep (Default)', hint: 'Stronger reasoning for harder questions, formulas & rubrics.' },
+  { id: 'xhigh', label: 'X-High · Maximum', hint: 'Maximum reasoning depth for multi-concept synthesis (slower).' },
+];
+
+function isThinkingModel(modelId: string): boolean {
+  return modelId === 'gemini-4-hydrogen' || modelId === 'gemini-helium';
+}
 
 function formatEta(seconds: number): string {
   if (seconds <= 1) return 'Almost done...';
@@ -83,6 +114,7 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
   const [studyGoal, setStudyGoal] = useState<StudyGoal>('Deep Mastery');
   const [language, setLanguage] = useState<ChapterLanguage>('English');
   const [preferredModel, setPreferredModel] = useState<string>('auto');
+  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevelOption>('medium');
   const [generateGamifiedCourse, setGenerateGamifiedCourse] = useState(true);
   const [isReleased, setIsReleased] = useState<boolean>(defaultIsReleased);
 
@@ -146,7 +178,21 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
 
     setSubmitting(true);
     setProgressPercent(6);
-    setEtaSeconds(generateGamifiedCourse ? 34 : 16);
+    const usesThinkingModel = isThinkingModel(preferredModel);
+    const initialEta = generateGamifiedCourse
+      ? usesThinkingModel && thinkingLevel === 'xhigh'
+        ? 85
+        : usesThinkingModel && thinkingLevel === 'high'
+        ? 55
+        : usesThinkingModel && (thinkingLevel === 'low' || thinkingLevel === 'minimal')
+        ? 24
+        : 34
+      : usesThinkingModel && thinkingLevel === 'xhigh'
+      ? 45
+      : usesThinkingModel && thinkingLevel === 'high'
+      ? 30
+      : 16;
+    setEtaSeconds(initialEta);
     setStageMessage('Uploading source document...');
     setActiveModel(preferredModel === 'auto' ? 'gemini-3-flash-preview' : preferredModel);
     setFallbackActive(false);
@@ -166,6 +212,9 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
         formData.append('generateGamifiedCourse', String(generateGamifiedCourse));
         if (preferredModel !== 'auto') {
           formData.append('preferredModel', preferredModel);
+        }
+        if (usesThinkingModel) {
+          formData.append('thinkingLevel', thinkingLevel);
         }
         res = await fetch('/api/analyze-pdf?stream=1', {
           method: 'POST',
@@ -188,6 +237,7 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
             language,
             generateGamifiedCourse,
             ...(preferredModel !== 'auto' ? { preferredModel } : {}),
+            ...(usesThinkingModel ? { thinkingLevel } : {}),
           }),
         });
       }
@@ -591,7 +641,13 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
                 id="preferred-model-select"
                 value={preferredModel}
                 disabled={submitting}
-                onChange={(e) => setPreferredModel(e.target.value)}
+                onChange={(e) => {
+                  const nextModel = e.target.value;
+                  setPreferredModel(nextModel);
+                  if (nextModel === 'gemini-4-hydrogen' && thinkingLevel === 'minimal') {
+                    setThinkingLevel('low');
+                  }
+                }}
                 className="w-full px-3 py-2 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:opacity-60"
               >
                 {MODEL_OPTIONS.map((opt) => (
@@ -600,6 +656,35 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
                   </option>
                 ))}
               </select>
+              {isThinkingModel(preferredModel) && (
+                <div className="mt-2.5">
+                  <label htmlFor="thinking-level-select" className="block text-[11px] font-semibold text-slate-700 mb-1">
+                    Thinking Level
+                  </label>
+                  <select
+                    id="thinking-level-select"
+                    value={thinkingLevel}
+                    disabled={submitting}
+                    onChange={(e) => setThinkingLevel(e.target.value as ThinkingLevelOption)}
+                    className="w-full px-3 py-1.5 text-xs font-semibold text-slate-900 bg-white border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 disabled:opacity-60"
+                  >
+                    {(preferredModel === 'gemini-helium'
+                      ? HELIUM_THINKING_OPTIONS
+                      : HYDROGEN_THINKING_OPTIONS
+                    ).map((opt) => (
+                      <option key={opt.id} value={opt.id}>
+                        {opt.label}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="text-[11px] text-slate-500 mt-1">
+                    {(preferredModel === 'gemini-helium'
+                      ? HELIUM_THINKING_OPTIONS
+                      : HYDROGEN_THINKING_OPTIONS
+                    ).find((opt) => opt.id === thinkingLevel)?.hint}
+                  </p>
+                </div>
+              )}
             </div>
           </div>
 

@@ -45,12 +45,27 @@ export interface ChapterTranslateProgress {
   fallbackFrom?: string;
 }
 
+export type ChapterRegenerateModel = 'gemini-helium' | 'gemini-4-hydrogen';
+export type ChapterRegenerateThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+export type ChapterRegenerateSourceMode = 'existing' | 'pdf' | 'text';
+
+export interface ChapterRegenerateProgress {
+  percent: number;
+  stage: string;
+  etaSeconds?: number;
+  model?: string;
+  fallbackActive?: boolean;
+  fallbackFrom?: string;
+}
+
 export const TRANSLATOR_PRIMARY_MODEL = 'gemini-3-flash-preview';
 
 export function formatTranslatorModelName(model?: string): string {
   const raw = String(model || '').trim();
   if (!raw) return 'Gemini 3 Flash Preview';
   const labels: Record<string, string> = {
+    'gemini-4-hydrogen': 'Gemini 4 Hydrogen',
+    'gemini-helium': 'Gemini Helium',
     'gemini-3-flash-preview': 'Gemini 3 Flash Preview',
     'gemini-3.8-flash': 'Gemini 3.8 Flash',
     'gemini-3.7-flash': 'Gemini 3.7 Flash',

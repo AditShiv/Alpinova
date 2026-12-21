@@ -632,7 +632,7 @@ function sanitizeStudyPayload(
   };
 }
 
-// Ordered from strongest working non-lite primary models down to lite fallbacks (no gemini-4-hydrogen)
+// Ordered from strongest working non-lite primary models down to lite fallbacks (Auto default)
 const MODEL_CASCADE = [
   'gemini-3-flash-preview',
   'gemini-3.8-flash',
@@ -644,9 +644,81 @@ const MODEL_CASCADE = [
   'gemini-3.1-flash-lite',
 ] as const;
 
-type AllowedModel = (typeof MODEL_CASCADE)[number];
+// Newer Gemini 4 / Helium models selectable explicitly in PDF upload (uses Interactions API + thinking_level)
+const INTERACTIONS_PDF_MODELS = ['gemini-4-hydrogen', 'gemini-helium'] as const;
 
-function buildCascadeOrder(preferredModel?: string): AllowedModel[] {
+type AllowedModel = (typeof MODEL_CASCADE)[number];
+type SelectablePdfModel = AllowedModel | (typeof INTERACTIONS_PDF_MODELS)[number];
+type PdfThinkingLevel = 'minimal' | 'low' | 'medium' | 'high' | 'xhigh';
+
+function isInteractionsPdfModel(model: string): model is (typeof INTERACTIONS_PDF_MODELS)[number] {
+  return (INTERACTIONS_PDF_MODELS as readonly string[]).includes(model);
+}
+
+function sanitizeThinkingLevel(model: string, rawLevel?: unknown): PdfThinkingLevel {
+  const s = String(rawLevel || '').trim().toLowerCase();
+  if (model === 'gemini-helium') {
+    if (s === 'minimal' || s === 'low' || s === 'medium' || s === 'high' || s === 'xhigh') {
+      return s;
+    }
+    return 'medium';
+  }
+  if (model === 'gemini-4-hydrogen') {
+    // gemini-4-hydrogen does NOT support 'minimal' (returns 400); map to 'low'
+    if (s === 'minimal') return 'low';
+    if (s === 'low' || s === 'medium' || s === 'high' || s === 'xhigh') {
+      return s;
+    }
+    return 'medium';
+  }
+  return 'medium';
+}
+
+function getStartupTimeoutMsForThinking(level: PdfThinkingLevel): number {
+  switch (level) {
+    case 'minimal':
+      return 25000;
+    case 'low':
+      return 35000;
+    case 'medium':
+      return 55000;
+    case 'high':
+      return 90000;
+    case 'xhigh':
+      return 150000;
+    default:
+      return 55000;
+  }
+}
+
+function toJsonSchema(schema: any): any {
+  if (!schema || typeof schema !== 'object') return schema;
+  if (Array.isArray(schema)) return schema.map(toJsonSchema);
+  const out: Record<string, any> = {};
+  for (const [k, v] of Object.entries(schema)) {
+    if (k === 'type' && typeof v === 'string') {
+      out[k] = v.toLowerCase();
+    } else if (k === 'properties' && v && typeof v === 'object') {
+      const props: Record<string, any> = {};
+      for (const [pk, pv] of Object.entries(v)) {
+        props[pk] = toJsonSchema(pv);
+      }
+      out[k] = props;
+    } else if (k === 'items') {
+      out[k] = toJsonSchema(v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+const studyResponseJsonSchema = toJsonSchema(studyResponseSchema);
+
+function buildCascadeOrder(preferredModel?: string): SelectablePdfModel[] {
+  if (preferredModel && isInteractionsPdfModel(preferredModel)) {
+    return [preferredModel, ...MODEL_CASCADE];
+  }
   if (preferredModel && (MODEL_CASCADE as readonly string[]).includes(preferredModel)) {
     const picked = preferredModel as AllowedModel;
     return [picked, ...MODEL_CASCADE.filter((m) => m !== picked)];
@@ -881,7 +953,7 @@ function initTelemetryMaps() {
       lastAt: null,
     });
   });
-  for (const model of MODEL_CASCADE) {
+  for (const model of [...MODEL_CASCADE, ...INTERACTIONS_PDF_MODELS]) {
     modelStats.set(model, {
       model,
       requestsToday: 0,
@@ -1036,7 +1108,9 @@ async function generateTextWithFallback(params: {
   feature?: GeminiFeatureKey;
 }): Promise<{ text: string; modelUsed: string }> {
   let lastError: any;
-  const cascade = buildCascadeOrder(params.preferredModel);
+  const cascade = buildCascadeOrder(params.preferredModel).filter(
+    (m): m is AllowedModel => !isInteractionsPdfModel(m)
+  );
 
   for (let mIdx = 0; mIdx < cascade.length; mIdx++) {
     const model = cascade[mIdx];
@@ -1115,23 +1189,36 @@ async function startServer() {
       const generateGamifiedCourse = String(req.body?.generateGamifiedCourse ?? 'true') !== 'false';
       const titleHint = String(req.body?.titleHint || '');
       const preferredModel = typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : undefined;
+      const requestedThinkingLevel = req.body?.thinkingLevel;
       const textContent = typeof req.body?.textContent === 'string' ? req.body.textContent.trim() : '';
 
       const parts: any[] = [];
+      const interactionInput: any[] = [];
 
       if (req.file) {
         if (req.file.mimetype !== 'application/pdf' && !req.file.originalname.toLowerCase().endsWith('.pdf')) {
           return res.status(400).json({ error: 'Please upload a valid PDF (.pdf) file.' });
         }
+        const pdfBase64 = req.file.buffer.toString('base64');
         parts.push({
           inlineData: {
             mimeType: 'application/pdf',
-            data: req.file.buffer.toString('base64'),
+            data: pdfBase64,
           },
         });
+        interactionInput.push({
+          type: 'document',
+          mime_type: 'application/pdf',
+          data: pdfBase64,
+        });
       } else if (textContent.length >= 80) {
+        const slicedText = `SOURCE MATERIAL:\n${textContent.slice(0, 80000)}`;
         parts.push({
-          text: `SOURCE MATERIAL:\n${textContent.slice(0, 80000)}`,
+          text: slicedText,
+        });
+        interactionInput.push({
+          type: 'text',
+          text: slicedText,
         });
       } else {
         return res.status(400).json({
@@ -1139,8 +1226,18 @@ async function startServer() {
         });
       }
 
+      const builtPrompt = buildPrompt(
+        studyGoal,
+        generateGamifiedCourse,
+        titleHint || req.file?.originalname,
+        language
+      );
       parts.push({
-        text: buildPrompt(studyGoal, generateGamifiedCourse, titleHint || req.file?.originalname, language),
+        text: builtPrompt,
+      });
+      interactionInput.push({
+        type: 'text',
+        text: builtPrompt,
       });
 
       if (wantsStream) {
@@ -1166,10 +1263,34 @@ async function startServer() {
           ? ' Write all educational content in natural academic Telugu (Telugu script), while keeping JSON enum values ("Introductory"/"Intermediate"/"Advanced", "easy"/"medium"/"hard", "concept"/"practice"/"boss") and IDs in ASCII.'
           : ' Write all educational content in clear academic English.';
 
-      // Instant pass across all models (strongest non-lite models first -> lite fallbacks last)
+      const systemInstruction =
+        'You are Alpinova™, a rigorous yet encouraging academic study mentor. Always ground every explanation, flashcard, quiz, and lesson directly in the uploaded source material.' +
+        systemLanguageNote;
+
+      // Instant pass across all models (explicit Gemini 4/Helium choice or strongest non-lite -> lite fallbacks)
       for (let mIdx = 0; mIdx < cascade.length && !succeeded; mIdx++) {
         const model = cascade[mIdx];
         const isFallback = mIdx > 0;
+        const usesInteractions = isInteractionsPdfModel(model);
+        const thinkingLevel = usesInteractions
+          ? sanitizeThinkingLevel(model, requestedThinkingLevel)
+          : undefined;
+        const startupTimeoutMs = thinkingLevel
+          ? getStartupTimeoutMsForThinking(thinkingLevel)
+          : 18000;
+        const baseEtaSeconds = generateGamifiedCourse
+          ? thinkingLevel === 'xhigh'
+            ? 85
+            : thinkingLevel === 'high'
+            ? 55
+            : thinkingLevel === 'low' || thinkingLevel === 'minimal'
+            ? 24
+            : 34
+          : thinkingLevel === 'xhigh'
+          ? 45
+          : thinkingLevel === 'high'
+          ? 30
+          : 16;
         const client = getClientForModel(model);
         const startedAt = Date.now();
         rawText = '';
@@ -1179,8 +1300,10 @@ async function startServer() {
           percent: isFallback ? Math.min(24, 12 + mIdx * 2) : 12,
           stage: isFallback
             ? `Switching to next model (${model})...`
+            : thinkingLevel
+            ? `Connecting to ${model} (thinking: ${thinkingLevel}) & reading source (${language})...`
             : `Connecting to ${model} and reading source (${language})...`,
-          etaSeconds: generateGamifiedCourse ? 34 : 16,
+          etaSeconds: baseEtaSeconds,
           model,
           fallbackActive: isFallback,
         });
@@ -1188,31 +1311,15 @@ async function startServer() {
         const startupAbort = new AbortController();
         const firstChunkTimer = setTimeout(() => {
           startupAbort.abort(new Error(`${model} startup timeout`));
-        }, 18000);
+        }, startupTimeoutMs);
 
         try {
-          const stream = await client.models.generateContentStream({
-            model,
-            contents: { parts },
-            config: {
-              responseMimeType: 'application/json',
-              responseSchema: studyResponseSchema,
-              abortSignal: startupAbort.signal,
-              systemInstruction:
-                'You are Alpinova™, a rigorous yet encouraging academic study mentor. Always ground every explanation, flashcard, quiz, and lesson directly in the uploaded source material.' +
-                systemLanguageNote,
-            },
-          });
-
           let lastEmitAt = 0;
           let gotFirstChunk = false;
-          for await (const chunk of stream) {
-            if (!gotFirstChunk) {
-              gotFirstChunk = true;
-              clearTimeout(firstChunkTimer);
-            }
-            const chunkText = chunk.text ?? '';
-            if (!chunkText) continue;
+          let notifiedThinking = false;
+
+          const emitStreamingProgress = (chunkText: string) => {
+            if (!chunkText) return;
             rawText += chunkText;
 
             const now = Date.now();
@@ -1237,6 +1344,76 @@ async function startServer() {
                 model,
                 fallbackActive: isFallback,
               });
+            }
+          };
+
+          if (usesInteractions && thinkingLevel) {
+            const stream = await ai.interactions.create(
+              {
+                model,
+                input: interactionInput,
+                system_instruction: systemInstruction,
+                generation_config: {
+                  thinking_level: thinkingLevel,
+                },
+                response_format: {
+                  type: 'text',
+                  mime_type: 'application/json',
+                  schema: studyResponseJsonSchema,
+                },
+                stream: true,
+                store: false,
+              },
+              {
+                signal: startupAbort.signal,
+                timeout_ms: 240000,
+              }
+            );
+
+            for await (const event of stream) {
+              if (!gotFirstChunk && (event.event_type === 'step.start' || event.event_type === 'step.delta')) {
+                gotFirstChunk = true;
+                clearTimeout(firstChunkTimer);
+              }
+              if (
+                event.event_type === 'step.delta' &&
+                event.delta?.type === 'thought_summary' &&
+                !notifiedThinking &&
+                rawText.length === 0
+              ) {
+                notifiedThinking = true;
+                sendEvent({
+                  type: 'progress',
+                  percent: 16,
+                  stage: `Reasoning deeply with ${model} (${thinkingLevel})...`,
+                  etaSeconds: Math.max(10, baseEtaSeconds - 4),
+                  model,
+                  fallbackActive: isFallback,
+                });
+              }
+              if (event.event_type === 'step.delta' && event.delta?.type === 'text' && event.delta.text) {
+                emitStreamingProgress(event.delta.text);
+              }
+            }
+          } else {
+            const stream = await client.models.generateContentStream({
+              model,
+              contents: { parts },
+              config: {
+                responseMimeType: 'application/json',
+                responseSchema: studyResponseSchema,
+                abortSignal: startupAbort.signal,
+                systemInstruction,
+              },
+            });
+
+            for await (const chunk of stream) {
+              if (!gotFirstChunk) {
+                gotFirstChunk = true;
+                clearTimeout(firstChunkTimer);
+              }
+              const chunkText = chunk.text ?? '';
+              emitStreamingProgress(chunkText);
             }
           }
           clearTimeout(firstChunkTimer);
@@ -1357,7 +1534,7 @@ async function startServer() {
 
       const cascade = buildCascadeOrder(
         typeof req.body?.preferredModel === 'string' ? req.body.preferredModel.trim() : undefined
-      );
+      ).filter((m): m is AllowedModel => !isInteractionsPdfModel(m));
 
       const modelsUsedSet = new Set<string>();
       const localExhaustedBuckets = new Set<string>();
@@ -2134,6 +2311,385 @@ ${JSON.stringify(params.payloadToTranslate)}`;
       return res.status(status >= 400 && status < 600 ? status : 500).json({
         error: message,
       });
+    }
+  });
+
+  app.post('/api/regenerate-chapter', upload.single('file'), async (req, res) => {
+    const wantsStream = req.query.stream === '1';
+
+    const sendEvent = (payload: Record<string, unknown>) => {
+      if (wantsStream && !res.writableEnded) {
+        res.write(`${JSON.stringify(payload)}\n`);
+      }
+    };
+
+    try {
+      const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+      if (!authCheck.ok) {
+        return res.status(authCheck.status).json({ error: authCheck.error });
+      }
+
+      if (!(process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY)) {
+        return res.status(500).json({
+          error: 'GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.',
+        });
+      }
+
+      const language = normalizeChapterLanguage(req.body?.language);
+      const requestedModelRaw = String(req.body?.model || 'gemini-helium').trim();
+      const primaryModel: 'gemini-helium' | 'gemini-4-hydrogen' =
+        requestedModelRaw === 'gemini-4-hydrogen' ? 'gemini-4-hydrogen' : 'gemini-helium';
+      const requestedThinkingLevel = req.body?.thinkingLevel;
+      const sourceMode = String(req.body?.sourceMode || 'existing').trim().toLowerCase();
+      const textContent =
+        typeof req.body?.textContent === 'string' ? req.body.textContent.trim() : '';
+
+      // Parse existing course payload (works for both multipart FormData and JSON requests)
+      let existingCourse: any = null;
+      if (typeof req.body?.course === 'string') {
+        try {
+          existingCourse = JSON.parse(req.body.course);
+        } catch {
+          existingCourse = null;
+        }
+      } else if (req.body?.course && typeof req.body.course === 'object') {
+        existingCourse = req.body.course;
+      }
+
+      const chapterTitleHint = String(
+        existingCourse?.title || req.body?.titleHint || ''
+      ).trim();
+
+      const interactionInput: any[] = [];
+      let updatedSourceFileName: string | undefined;
+
+      if (req.file) {
+        if (
+          req.file.mimetype !== 'application/pdf' &&
+          !req.file.originalname.toLowerCase().endsWith('.pdf')
+        ) {
+          return res.status(400).json({ error: 'Please upload a valid PDF (.pdf) file.' });
+        }
+        updatedSourceFileName = req.file.originalname;
+        interactionInput.push({
+          type: 'document',
+          mime_type: 'application/pdf',
+          data: req.file.buffer.toString('base64'),
+        });
+      } else if (sourceMode === 'text') {
+        if (textContent.length < 80) {
+          return res.status(400).json({
+            error: 'Please paste at least 80 characters of source text to regenerate the chapter.',
+          });
+        }
+        interactionInput.push({
+          type: 'text',
+          text: `SOURCE TEXT MATERIAL:\n${textContent.slice(0, 80000)}`,
+        });
+      } else if (existingCourse && typeof existingCourse === 'object') {
+        const compactExisting = {
+          title: existingCourse.title,
+          subject: existingCourse.subject,
+          difficulty: existingCourse.difficulty,
+          summary: existingCourse.summary,
+          keyConcepts: existingCourse.keyConcepts,
+          studyGuide: existingCourse.studyGuide,
+          practiceQuiz: existingCourse.practiceQuiz,
+          flashcards: existingCourse.flashcardDrafts || existingCourse.flashcards,
+          gamifiedCourse: existingCourse.gamifiedCourse,
+        };
+        interactionInput.push({
+          type: 'text',
+          text: `EXISTING CHAPTER CONTENT (No new PDF uploaded — preserve all accurate facts and core syllabus coverage while significantly improving clarity, structure, examples, rubrics, flashcards, quiz questions, and climb lessons):\n${JSON.stringify(
+            compactExisting
+          ).slice(0, 80000)}`,
+        });
+      } else if (textContent.length >= 80) {
+        interactionInput.push({
+          type: 'text',
+          text: `SOURCE TEXT MATERIAL:\n${textContent.slice(0, 80000)}`,
+        });
+      } else {
+        return res.status(400).json({
+          error: 'No chapter data, PDF file, or source text was provided for regeneration.',
+        });
+      }
+
+      const regeneratePrompt = `${buildPrompt(
+        'Deep Mastery',
+        true,
+        chapterTitleHint,
+        language
+      )}
+
+REGENERATION NOTE:
+This is a full quality upgrade of an existing Alpinova™ chapter${
+        chapterTitleHint ? ` titled "${chapterTitleHint}"` : ''
+      }. Produce richer, clearer explanations, sharper intuitive analogies, stronger practice quiz distractors, thorough grading rubrics, crisp SM-2 flashcards, and an engaging bottom-to-top gamified mastery climb grounded strictly in the provided source.`;
+
+      interactionInput.push({
+        type: 'text',
+        text: regeneratePrompt,
+      });
+
+      if (wantsStream) {
+        res.setHeader('Content-Type', 'application/x-ndjson; charset=utf-8');
+        res.setHeader('Cache-Control', 'no-cache, no-transform');
+        res.setHeader('X-Accel-Buffering', 'no');
+        res.flushHeaders?.();
+      }
+
+      // STRICT chain: Gemini Helium -> Gemini Hydrogen ONLY.
+      // If Gemini Hydrogen is picked directly, only try Gemini Hydrogen.
+      // NO fallback to any other models!
+      const strictCascade: Array<'gemini-helium' | 'gemini-4-hydrogen'> =
+        primaryModel === 'gemini-helium'
+          ? ['gemini-helium', 'gemini-4-hydrogen']
+          : ['gemini-4-hydrogen'];
+
+      const systemLanguageNote =
+        language === 'Hindi'
+          ? ' Write all educational content in natural academic Hindi (Devanagari script), while keeping JSON enum values ("Introductory"/"Intermediate"/"Advanced", "easy"/"medium"/"hard", "concept"/"practice"/"boss") and IDs in ASCII.'
+          : language === 'Telugu'
+          ? ' Write all educational content in natural academic Telugu (Telugu script), while keeping JSON enum values ("Introductory"/"Intermediate"/"Advanced", "easy"/"medium"/"hard", "concept"/"practice"/"boss") and IDs in ASCII.'
+          : ' Write all educational content in clear academic English.';
+
+      const systemInstruction =
+        'You are Alpinova™, a rigorous yet encouraging academic study mentor regenerating a chapter to flagship quality. Always ground every explanation, flashcard, quiz, rubric, and lesson directly in the provided source material.' +
+        systemLanguageNote;
+
+      const expectedChars = 26000;
+      let succeeded = false;
+      let quotaFailureCount = 0;
+      let dailyLimitCount = 0;
+      let attemptsCount = 0;
+      let minRetryMs = Infinity;
+      let prevFailedModel: string | undefined;
+
+      for (let mIdx = 0; mIdx < strictCascade.length && !succeeded; mIdx++) {
+        const model = strictCascade[mIdx];
+        const isFallback = mIdx > 0;
+        const thinkingLevel = sanitizeThinkingLevel(model, requestedThinkingLevel);
+        const startupTimeoutMs = getStartupTimeoutMsForThinking(thinkingLevel);
+        const baseEtaSeconds =
+          thinkingLevel === 'xhigh'
+            ? 85
+            : thinkingLevel === 'high'
+            ? 55
+            : thinkingLevel === 'low' || thinkingLevel === 'minimal'
+            ? 24
+            : 34;
+
+        attemptsCount += 1;
+
+        sendEvent({
+          type: 'progress',
+          percent: isFallback ? 18 : 10,
+          stage: isFallback
+            ? `Gemini Helium unavailable — falling back to Gemini Hydrogen (${thinkingLevel})...`
+            : `Connecting to ${
+                model === 'gemini-helium' ? 'Gemini Helium' : 'Gemini Hydrogen'
+              } (thinking: ${thinkingLevel}, ${language})...`,
+          etaSeconds: baseEtaSeconds,
+          model,
+          fallbackActive: isFallback,
+          ...(isFallback && prevFailedModel ? { fallbackFrom: prevFailedModel } : {}),
+        });
+
+        const startupAbort = new AbortController();
+        const firstChunkTimer = setTimeout(() => {
+          startupAbort.abort(new Error(`${model} startup timeout`));
+        }, startupTimeoutMs);
+
+        let rawText = '';
+        const startedAt = Date.now();
+        let lastEmitAt = 0;
+        let gotFirstChunk = false;
+        let notifiedThinking = false;
+
+        try {
+          const stream = await ai.interactions.create(
+            {
+              model,
+              input: interactionInput,
+              system_instruction: systemInstruction,
+              generation_config: {
+                thinking_level: thinkingLevel,
+              },
+              response_format: {
+                type: 'text',
+                mime_type: 'application/json',
+                schema: studyResponseJsonSchema,
+              },
+              stream: true,
+              store: false,
+            },
+            {
+              signal: startupAbort.signal,
+              timeout_ms: 240000,
+            }
+          );
+
+          for await (const event of stream) {
+            if (
+              !gotFirstChunk &&
+              (event.event_type === 'step.start' || event.event_type === 'step.delta')
+            ) {
+              gotFirstChunk = true;
+              clearTimeout(firstChunkTimer);
+            }
+            if (
+              event.event_type === 'step.delta' &&
+              event.delta?.type === 'thought_summary' &&
+              !notifiedThinking &&
+              rawText.length === 0
+            ) {
+              notifiedThinking = true;
+              sendEvent({
+                type: 'progress',
+                percent: 16,
+                stage: `Reasoning deeply with ${
+                  model === 'gemini-helium' ? 'Gemini Helium' : 'Gemini Hydrogen'
+                } (${thinkingLevel})...`,
+                etaSeconds: Math.max(10, baseEtaSeconds - 4),
+                model,
+                fallbackActive: isFallback,
+                ...(isFallback && prevFailedModel ? { fallbackFrom: prevFailedModel } : {}),
+              });
+            }
+            if (
+              event.event_type === 'step.delta' &&
+              event.delta?.type === 'text' &&
+              event.delta.text
+            ) {
+              rawText += event.delta.text;
+              const now = Date.now();
+              if (now - lastEmitAt >= 280) {
+                lastEmitAt = now;
+                const ratio = Math.min(0.95, rawText.length / expectedChars);
+                const percent = Math.min(92, Math.max(20, Math.round(20 + ratio * 72)));
+                const elapsedSec = (now - startedAt) / 1000;
+                let etaSeconds = Math.max(3, Math.round((1 - ratio) * 20));
+                if (rawText.length >= 400 && elapsedSec > 1.2) {
+                  const charsPerSec = rawText.length / elapsedSec;
+                  const remainingChars = Math.max(400, expectedChars - rawText.length);
+                  etaSeconds = Math.min(
+                    45,
+                    Math.max(2, Math.round(remainingChars / charsPerSec) + 2)
+                  );
+                }
+                sendEvent({
+                  type: 'progress',
+                  percent,
+                  stage: inferStreamingStage(rawText),
+                  etaSeconds,
+                  model,
+                  fallbackActive: isFallback,
+                  ...(isFallback && prevFailedModel ? { fallbackFrom: prevFailedModel } : {}),
+                });
+              }
+            }
+          }
+          clearTimeout(firstChunkTimer);
+
+          if (!rawText.trim()) {
+            throw new Error(`Model ${model} returned an empty response.`);
+          }
+
+          const parsed = JSON.parse(rawText);
+          const sanitized = sanitizeStudyPayload(parsed, true, language);
+          recordGeminiEvent({ feature: 'pdf', model, ok: true });
+          succeeded = true;
+
+          sendEvent({
+            type: 'progress',
+            percent: 95,
+            stage: 'Saving regenerated chapter to Firebase for all users...',
+            etaSeconds: 2,
+            model,
+            fallbackActive: isFallback,
+          });
+
+          if (wantsStream) {
+            sendEvent({
+              type: 'complete',
+              data: sanitized,
+              modelUsed: model,
+              fallbackActive: isFallback,
+              fallbackFrom: isFallback ? prevFailedModel : undefined,
+              ...(updatedSourceFileName ? { sourceFileName: updatedSourceFileName } : {}),
+            });
+            return res.end();
+          }
+
+          return res.json({
+            data: sanitized,
+            modelUsed: model,
+            fallbackActive: isFallback,
+            ...(updatedSourceFileName ? { sourceFileName: updatedSourceFileName } : {}),
+          });
+        } catch (err: any) {
+          clearTimeout(firstChunkTimer);
+          recordGeminiEvent({ feature: 'pdf', model, ok: false, err });
+          prevFailedModel = model;
+
+          if (isQuotaError(err)) {
+            const info = extractQuotaCooldownInfo(err);
+            quotaFailureCount += 1;
+            if (info.isDailyLimit) {
+              dailyLimitCount += 1;
+            }
+            minRetryMs = Math.min(minRetryMs, info.retryMs);
+          }
+
+          console.warn(
+            `[RegenerateChapter] ${model} failed${
+              mIdx + 1 < strictCascade.length ? ', falling back to Gemini Hydrogen' : ' (no further fallbacks)'
+            }:`,
+            String(err?.message || err).slice(0, 220)
+          );
+        }
+      }
+
+      // Both Helium and Hydrogen failed (or Hydrogen alone failed) — strictly NO further fallbacks.
+      const isDailyQuotaExhausted = attemptsCount > 0 && dailyLimitCount === attemptsCount;
+      const isAllQuotaExhausted = attemptsCount > 0 && quotaFailureCount === attemptsCount;
+
+      let userErrorMessage: string;
+      let statusCode = 503;
+
+      if (isDailyQuotaExhausted) {
+        userErrorMessage =
+          strictCascade.length === 2
+            ? "Today's quota for both Gemini Helium and Gemini Hydrogen is used up. Please come back tomorrow and try again."
+            : "Today's quota for Gemini Hydrogen is used up. Please come back tomorrow and try again.";
+        statusCode = 429;
+      } else if (isAllQuotaExhausted) {
+        const waitHint = Number.isFinite(minRetryMs)
+          ? ` (retry in ~${formatRetryDuration(minRetryMs)})`
+          : '';
+        userErrorMessage = `Please try again later, no models are currently available${waitHint}.`;
+        statusCode = 429;
+      } else {
+        userErrorMessage = 'Please try again later, no models are currently available.';
+        statusCode = 503;
+      }
+
+      if (wantsStream && res.headersSent) {
+        sendEvent({ type: 'error', error: userErrorMessage });
+        return res.end();
+      }
+
+      return res.status(statusCode).json({ error: userErrorMessage });
+    } catch (err: any) {
+      const msg = String(err?.message || err || '');
+      console.error('Error in /api/regenerate-chapter:', msg.slice(0, 300));
+      const userErrorMessage = 'Please try again later, no models are currently available.';
+      if (wantsStream && res.headersSent) {
+        sendEvent({ type: 'error', error: userErrorMessage });
+        return res.end();
+      }
+      return res.status(500).json({ error: userErrorMessage });
     }
   });
 
