@@ -433,11 +433,60 @@ html[data-tv-mode="true"] [role="button"] {
   scroll-margin: 48px;
 }
 
-/* 10-Foot Smart TV Display Scaling (Desktop/TV Screens) */
-@media (min-width: 1024px) {
-  html[data-device-ui="tv"] {
-    font-size: clamp(19px, 1.25vw, 24px);
-  }
+/* 10-Foot Smart TV Display Scaling (works on desktop TVs and 960px CSS-width Android TV browsers) */
+html[data-device-ui="tv"] {
+  font-size: clamp(19px, 1.3vw, 23px);
+  --tv-climb-heading-size: 1.4rem;
+  --tv-climb-explain-size: 1.15rem;
+  --tv-climb-takeaway-size: 1.05rem;
+}
+
+html[data-device-ui="tv"][data-tv-text-scale="compact"] {
+  font-size: clamp(16px, 1.05vw, 18.5px);
+  --tv-climb-heading-size: 1.25rem;
+  --tv-climb-explain-size: 1.02rem;
+  --tv-climb-takeaway-size: 0.95rem;
+}
+
+html[data-device-ui="tv"][data-tv-text-scale="normal"] {
+  font-size: clamp(18px, 1.18vw, 20.5px);
+  --tv-climb-heading-size: 1.32rem;
+  --tv-climb-explain-size: 1.08rem;
+  --tv-climb-takeaway-size: 1rem;
+}
+
+html[data-device-ui="tv"][data-tv-text-scale="large"] {
+  font-size: clamp(19.5px, 1.32vw, 23px);
+  --tv-climb-heading-size: 1.42rem;
+  --tv-climb-explain-size: 1.18rem;
+  --tv-climb-takeaway-size: 1.06rem;
+}
+
+html[data-device-ui="tv"][data-tv-text-scale="xlarge"] {
+  font-size: clamp(21.5px, 1.5vw, 26px);
+  --tv-climb-heading-size: 1.52rem;
+  --tv-climb-explain-size: 1.28rem;
+  --tv-climb-takeaway-size: 1.14rem;
+}
+
+/* Climb explanation readability strictly in TV Mode (PC & Mobile stay untouched) */
+html[data-device-ui="tv"] .tv-climb-heading {
+  font-size: var(--tv-climb-heading-size);
+  line-height: 1.32;
+}
+
+html[data-device-ui="tv"] .tv-climb-explanation {
+  font-size: var(--tv-climb-explain-size);
+  line-height: 1.68;
+}
+
+html[data-device-ui="tv"] .bg-slate-50 .tv-climb-explanation {
+  color: #1e293b;
+}
+
+html[data-device-ui="tv"] .tv-climb-takeaway {
+  font-size: var(--tv-climb-takeaway-size);
+  line-height: 1.55;
 }
 
 /* Full-screen edge-to-edge expansion in TV Mode (eliminates unused left/right side margins) */
@@ -672,6 +721,54 @@ html[data-device-ui="tv"] .christmas-card-lesson {
   box-shadow: 0 12px 28px -10px rgba(6, 78, 59, 0.22);
 }
 
+/* Low-RAM / Low-GPU Lite Graphics Mode */
+html.alpinova-low-perf [class*="backdrop-blur"] {
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
 
+html.alpinova-low-perf .christmas-snowflake,
+html.alpinova-low-perf .christmas-bulb-a,
+html.alpinova-low-perf .christmas-bulb-b,
+html.alpinova-low-perf .christmas-star-glow,
+html.alpinova-low-perf .mc-sway-gentle,
+html.alpinova-low-perf .mc-sway-soft,
+html.alpinova-low-perf .mc-cloud-a,
+html.alpinova-low-perf .mc-cloud-b,
+html.alpinova-low-perf .mc-cloud-c,
+html.alpinova-low-perf .mc-cloud-d,
+html.alpinova-low-perf .mc-wind-wisp,
+html.alpinova-low-perf .mc-campfire-flicker,
+html.alpinova-low-perf .mc-climber-breathe,
+html.alpinova-low-perf .mc-firefly,
+html.alpinova-low-perf .mc-star,
+html.alpinova-low-perf .mc-bird,
+html.alpinova-low-perf .mc-brook-ripple,
+html.alpinova-low-perf .mc-celestial-pulse,
+html.alpinova-low-perf .alpinova-gold-shimmer,
+html.alpinova-low-perf .alpinova-snowfall-drift,
+html.alpinova-low-perf .alpinova-crystal-aura {
+  animation: none !important;
+  will-change: auto !important;
+}
 
+html.alpinova-low-perf .christmas-snowflake,
+html.alpinova-low-perf .mc-firefly,
+html.alpinova-low-perf .mc-wind-wisp {
+  display: none !important;
+}
 
+html.alpinova-low-perf [class*="drop-shadow"] {
+  filter: none !important;
+}
+
+html.alpinova-low-perf .christmas-card-hero,
+html.alpinova-low-perf .christmas-card-folder,
+html.alpinova-low-perf .christmas-card-subfolder,
+html.alpinova-low-perf .christmas-card-lesson {
+  box-shadow: none !important;
+}
+
+html.alpinova-low-perf * {
+  scroll-behavior: auto !important;
+}

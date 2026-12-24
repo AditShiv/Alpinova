@@ -8,8 +8,10 @@ import {
   BookOpen,
   Check,
   CheckCircle2,
+  ChevronRight,
   Coins,
   Copy,
+  Crown,
   Flame,
   Layers,
   Loader2,
@@ -57,6 +59,16 @@ import {
   setStoredDevicePreference,
   useDeviceDisplayMode,
 } from '../lib/deviceMode';
+import {
+  PerformancePreference,
+  usePerformanceMode,
+} from '../lib/performanceMode';
+import {
+  setStoredTvTextScale,
+  TV_TEXT_SCALE_OPTIONS,
+  TvTextScale,
+  useTvTextScale,
+} from '../lib/tvMode';
 import { isQuizSoundMuted, setQuizSoundMuted } from '../lib/quizAudio';
 import { computeLevel } from '../lib/streak';
 import { getAutoSpeakPreference, setAutoSpeakPreference } from '../lib/tts';
@@ -77,6 +89,8 @@ import {
   updateUserAvatar,
 } from '../services/firestoreService';
 import { AvatarConfig, UserProfile } from '../types/study';
+import { AdminAiKeyCard } from './AdminAiKeyCard';
+import { AlpinovaTiersModal } from './AlpinovaTiersModal';
 import { AvatarCustomizer } from './AvatarCustomizer';
 import { DiagonalCornerBanner } from './DiagonalCornerBanner';
 import { FinalsWinnerBadge, LeagueEmblemIcon } from './LeagueIcons';
@@ -140,10 +154,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [goalSaved, setGoalSaved] = useState(false);
 
   // Academic Curriculum Profile editing
-  const [boardInput, setBoardInput] = useState(profile.studentBoard || 'CBSE');
-  const [customBoardInput, setCustomBoardInput] = useState('');
-  const [classInput, setClassInput] = useState(profile.studentClass || 'Class 10');
-  const [customClassInput, setCustomClassInput] = useState('');
+  const [boardInput, setBoardInput] = useState('CBSE');
+  const [classInput, setClassInput] = useState('Class 10');
   const [countryInput, setCountryInput] = useState(profile.studentCountry || 'India');
   const [schoolInput, setSchoolInput] = useState(profile.studentSchool || '');
   const [savingAcademic, setSavingAcademic] = useState(false);
@@ -166,9 +178,20 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Device Display UI & TV Remote Navigation Mode
   const { preference: devicePreference, resolvedUi } = useDeviceDisplayMode();
+  const tvTextScale = useTvTextScale();
+  const {
+    preference: perfPreference,
+    resolvedMode: resolvedPerfMode,
+    detectedLowHardware,
+    setPreference: setPerfPreference,
+  } = usePerformanceMode();
 
   function handleSelectDeviceUi(pref: DeviceDisplayPreference) {
     setStoredDevicePreference(pref);
+  }
+
+  function handleSelectTvTextScale(scale: TvTextScale) {
+    setStoredTvTextScale(scale);
   }
 
   // Audio preferences
@@ -188,6 +211,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
 
   // Sign out loading
   const [signingOut, setSigningOut] = useState(false);
+
+  // Alpinova Tiers (Coming Soon) modal
+  const [tiersModalOpen, setTiersModalOpen] = useState(false);
 
   // Admin custom corner banner presets
   const bannerPresets = useCornerBannerPresets();
@@ -227,42 +253,16 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   }, [profile.dailyGoalXp]);
 
   useEffect(() => {
-    const knownBoards = ['CBSE', 'ICSE', 'State Board', 'Cambridge / IGCSE', 'IB', 'US Common Core / AP'];
-    const pBoard = profile.studentBoard || 'CBSE';
-    if (knownBoards.includes(pBoard)) {
-      setBoardInput(pBoard);
-      setCustomBoardInput('');
-    } else {
-      setBoardInput('Other');
-      setCustomBoardInput(pBoard);
-    }
-
-    const knownClasses = ['Class 9', 'Class 10', 'Class 11', 'Class 12', 'Grade 6-8', 'College / Degree'];
-    const pClass = profile.studentClass || 'Class 10';
-    if (knownClasses.includes(pClass)) {
-      setClassInput(pClass);
-      setCustomClassInput('');
-    } else {
-      setClassInput('Other');
-      setCustomClassInput(pClass);
-    }
-
+    setBoardInput('CBSE');
+    setClassInput('Class 10');
     setCountryInput(profile.studentCountry || 'India');
     setSchoolInput(profile.studentSchool || '');
   }, [profile.studentBoard, profile.studentClass, profile.studentCountry, profile.studentSchool]);
 
   async function handleSaveAcademic(e: React.FormEvent) {
     e.preventDefault();
-    const finalBoard = boardInput === 'Other' ? customBoardInput.trim() : boardInput.trim();
-    const finalClass = classInput === 'Other' ? customClassInput.trim() : classInput.trim();
-    if (!finalBoard) {
-      setAcademicError('Please specify your curriculum board.');
-      return;
-    }
-    if (!finalClass) {
-      setAcademicError('Please specify your class or grade level.');
-      return;
-    }
+    const finalBoard = 'CBSE';
+    const finalClass = 'Class 10';
     setAcademicError(null);
     setSavingAcademic(true);
     setAcademicSaved(false);
@@ -543,6 +543,35 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           <span>Log Out</span>
         </button>
       </div>
+
+      {/* Alpinova Tiers (Coming Soon) */}
+      <button
+        type="button"
+        onClick={() => setTiersModalOpen(true)}
+        className={`w-full text-left flex items-center justify-between gap-4 px-5 py-4 transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-600 ${
+          isNewUi
+            ? 'bg-white border-2 border-b-4 border-amber-200 hover:bg-amber-50/40 rounded-3xl shadow-2xs'
+            : 'bg-white border border-slate-200 hover:border-slate-300 hover:bg-slate-50 rounded-2xl'
+        }`}
+      >
+        <div className="flex items-center gap-3.5 min-w-0">
+          <div className="w-10 h-10 rounded-xl bg-slate-900 text-amber-300 flex items-center justify-center shrink-0">
+            <Crown className="w-5 h-5" />
+          </div>
+          <div className="min-w-0">
+            <p className="text-sm sm:text-base font-bold text-slate-900 leading-snug">
+              Alpinova Tiers (Coming Soon)
+            </p>
+            <p className="text-xs text-slate-500 truncate">
+              Compare Free, Premium, Pro &amp; Ultra perks and pricing (₹ / $)
+            </p>
+          </div>
+        </div>
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700 whitespace-nowrap shrink-0">
+          View Plans
+          <ChevronRight className="w-4 h-4" />
+        </span>
+      </button>
 
       {/* Account Overview Stats */}
       <div className="grid grid-cols-2 sm:grid-cols-5 gap-4">
@@ -954,6 +983,131 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             )}
           </button>
         </div>
+
+        {/* Graphics & Performance Mode (Low RAM / Low GPU support) */}
+        <div className="pt-5 border-t border-slate-200 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 className="text-sm font-semibold text-slate-900">
+                Graphics &amp; Performance Mode
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Lite Mode pauses heavy animations, blurs, and background indexing so Alpinova stays fast on low-RAM phones, TVs, and older GPUs.
+              </p>
+            </div>
+            <span className="text-xs font-mono font-semibold text-slate-700 bg-slate-100 border border-slate-200 px-3 py-1 rounded-full">
+              Active: {resolvedPerfMode === 'lite' ? 'Lite' : 'Full'}
+              {perfPreference === 'auto'
+                ? detectedLowHardware
+                  ? ' (auto-detected)'
+                  : ' (auto)'
+                : ''}
+            </span>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            {(
+              [
+                {
+                  id: 'auto',
+                  title: 'Auto',
+                  desc: detectedLowHardware
+                    ? 'Chooses Lite on this device'
+                    : 'Adapts automatically to hardware',
+                },
+                {
+                  id: 'lite',
+                  title: 'Lite (Low RAM & GPU)',
+                  desc: 'Minimal animations, blur, and memory use',
+                },
+                {
+                  id: 'full',
+                  title: 'Full Graphics',
+                  desc: 'All animations, blur, and visual effects',
+                },
+              ] as Array<{ id: PerformancePreference; title: string; desc: string }>
+            ).map((opt) => {
+              const isActive = perfPreference === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setPerfPreference(opt.id)}
+                  className={`p-3.5 rounded-2xl border text-left transition-colors cursor-pointer space-y-1 ${
+                    isActive
+                      ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20 text-slate-900'
+                      : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70 text-slate-700'
+                  }`}
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-display font-bold text-sm">{opt.title}</span>
+                    {isActive && (
+                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                    )}
+                  </div>
+                  <p className="text-[11px] text-slate-500 leading-snug">{opt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+
+        {resolvedUi === 'tv' && (
+          <div className="pt-5 border-t border-slate-200 space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h3 className="text-sm font-semibold text-slate-900">
+                  TV Text Size
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">
+                  Adjusts text and Climb explanation size for TV mode only. PC and Phone layouts are unaffected.
+                </p>
+              </div>
+              <span className="text-xs font-mono font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-full">
+                {TV_TEXT_SCALE_OPTIONS.find((opt) => opt.value === tvTextScale)?.label || 'Large'}
+              </span>
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              {TV_TEXT_SCALE_OPTIONS.map((opt) => {
+                const isActive = tvTextScale === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    onClick={() => handleSelectTvTextScale(opt.value)}
+                    className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer space-y-1 ${
+                      isActive
+                        ? 'border-emerald-600 bg-emerald-50/70 ring-2 ring-emerald-500/20 text-slate-900'
+                        : 'border-slate-200 bg-slate-50/70 hover:bg-slate-100/70 text-slate-700'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-display font-bold text-sm">
+                        {opt.label}
+                      </span>
+                      {isActive && (
+                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                      )}
+                    </div>
+                    <p className="text-[11px] text-slate-500 leading-snug">
+                      {opt.description}
+                    </p>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <p className="text-[11px] font-mono uppercase tracking-wider text-slate-500">
+                Climb Explanation Preview
+              </p>
+              <p className="tv-climb-explanation text-slate-700">
+                Photosynthesis turns sunlight, water, and carbon dioxide into glucose and oxygen—giving plants the energy they need to grow.
+              </p>
+            </div>
+          </div>
+        )}
       </section>
 
       {/* Academic Curriculum & Board Settings */}
@@ -988,47 +1142,38 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </label>
             <div className="flex flex-wrap gap-2">
               {[
-                { id: 'CBSE', label: 'CBSE (NCERT)' },
-                { id: 'ICSE', label: 'ICSE / ISC' },
-                { id: 'State Board', label: 'State Board' },
-                { id: 'Cambridge / IGCSE', label: 'Cambridge / IGCSE' },
-                { id: 'IB', label: 'IB (MYP / DP)' },
-                { id: 'US Common Core / AP', label: 'US / Common Core' },
-                { id: 'Other', label: 'Other Board' },
+                { id: 'CBSE', label: 'CBSE (NCERT)', available: true },
+                { id: 'ICSE', label: 'ICSE / ISC', available: false },
+                { id: 'State Board', label: 'State Board', available: false },
+                { id: 'Cambridge / IGCSE', label: 'Cambridge / IGCSE', available: false },
+                { id: 'IB', label: 'IB (MYP / DP)', available: false },
+                { id: 'US Common Core / AP', label: 'US / Common Core', available: false },
+                { id: 'Other', label: 'Other Board', available: false },
               ].map((b) => {
-                const isSelected = boardInput === b.id;
+                const isSelected = boardInput === b.id && b.available;
                 return (
                   <button
                     key={b.id}
                     type="button"
+                    disabled={!b.available}
                     onClick={() => {
+                      if (!b.available) return;
                       setBoardInput(b.id);
-                      if (b.id !== 'Other') setCustomBoardInput('');
                     }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
                       isSelected
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold ring-2 ring-emerald-500/20'
-                        : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold ring-2 ring-emerald-500/20 cursor-pointer'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-400 opacity-75 cursor-not-allowed'
                     }`}
                   >
-                    {b.label}
+                    <span>{b.label}</span>
+                    {!b.available && (
+                      <span className="text-[10px] font-normal text-slate-400">· Coming Soon</span>
+                    )}
                   </button>
                 );
               })}
             </div>
-
-            {boardInput === 'Other' && (
-              <div className="mt-2.5">
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={customBoardInput}
-                  onChange={(e) => setCustomBoardInput(e.target.value)}
-                  placeholder="Type board name (e.g. Maharashtra State Board, Edexcel)"
-                  className="w-full max-w-md px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
-                />
-              </div>
-            )}
           </div>
 
           {/* Class / Grade Selector */}
@@ -1038,42 +1183,42 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
               <span>Class / Grade Level</span>
             </label>
             <div className="flex flex-wrap gap-2">
-              {['Class 9', 'Class 10', 'Class 11', 'Class 12', 'Grade 6-8', 'College / Degree', 'Other'].map(
-                (cls) => {
-                  const isSelected = classInput === cls;
-                  return (
-                    <button
-                      key={cls}
-                      type="button"
-                      onClick={() => {
-                        setClassInput(cls);
-                        if (cls !== 'Other') setCustomClassInput('');
-                      }}
-                      className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                        isSelected
-                          ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs'
-                          : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                      }`}
-                    >
-                      {cls}
-                    </button>
-                  );
-                }
-              )}
+              {[
+                { id: 'Class 9', label: 'Class 9', available: false },
+                { id: 'Class 10', label: 'Grade 10 (Class 10)', available: true },
+                { id: 'Class 11', label: 'Class 11', available: false },
+                { id: 'Class 12', label: 'Class 12', available: false },
+                { id: 'Grade 6-8', label: 'Grade 6-8', available: false },
+                { id: 'College / Degree', label: 'College / Degree', available: false },
+                { id: 'Other', label: 'Other', available: false },
+              ].map((cls) => {
+                const isSelected = classInput === cls.id && cls.available;
+                return (
+                  <button
+                    key={cls.id}
+                    type="button"
+                    disabled={!cls.available}
+                    onClick={() => {
+                      if (!cls.available) return;
+                      setClassInput(cls.id);
+                    }}
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
+                      isSelected
+                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-2xs cursor-pointer'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-400 opacity-75 cursor-not-allowed'
+                    }`}
+                  >
+                    <span>{cls.label}</span>
+                    {!cls.available && (
+                      <span className="text-[10px] font-normal text-slate-400">· Coming Soon</span>
+                    )}
+                  </button>
+                );
+              })}
             </div>
-
-            {classInput === 'Other' && (
-              <div className="mt-2.5">
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={customClassInput}
-                  onChange={(e) => setCustomClassInput(e.target.value)}
-                  placeholder="Type class or grade (e.g. 10th Standard)"
-                  className="w-full max-w-md px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
-                />
-              </div>
-            )}
+            <p className="text-[11px] text-slate-500 mt-2">
+              Only Grade 10 (CBSE) is available right now. More grades and boards are coming soon.
+            </p>
           </div>
 
           {/* Country & School Fields */}
@@ -1566,6 +1711,9 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
       )}
 
+      {/* Admin-only Custom Gemini API Key */}
+      {isAdmin && <AdminAiKeyCard user={user} />}
+
       {/* Admin-only Firebase & Gemini Quota Checker */}
       {isAdmin && onOpenAdminQuotas && (
         <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
@@ -1948,6 +2096,11 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           )}
         </div>
       </section>
+
+      <AlpinovaTiersModal
+        isOpen={tiersModalOpen}
+        onClose={() => setTiersModalOpen(false)}
+      />
     </div>
   );
 };

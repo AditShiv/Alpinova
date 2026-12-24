@@ -76,25 +76,25 @@ function isInsideIframe(): boolean {
  * or running inside an iframe, Firestore boots with memoryLocalCache() cleanly
  * instead of failing queries.
  */
-async function probeIndexedDbUsable(): Promise<boolean> {
+async function probeIndexedDbUsable(): Promise<'ok' | 'timeout' | 'error'> {
   if (typeof window === 'undefined' || typeof indexedDB === 'undefined') {
-    return false;
+    return 'error';
   }
   if (isInsideIframe() || hasMemoryFallbackFlag()) {
-    return false;
+    return 'error';
   }
 
-  return new Promise<boolean>((resolve) => {
+  return new Promise<'ok' | 'timeout' | 'error'>((resolve) => {
     let settled = false;
-    const finish = (usable: boolean) => {
+    const finish = (result: 'ok' | 'timeout' | 'error') => {
       if (settled) return;
       settled = true;
-      resolve(usable);
+      resolve(result);
     };
 
     const timer = window.setTimeout(() => {
-      finish(false);
-    }, 450);
+      finish('timeout');
+    }, 1800);
 
     try {
       const req = indexedDB.open('__alpinova_idb_probe_v1__', 1);
@@ -110,11 +110,11 @@ async function probeIndexedDbUsable(): Promise<boolean> {
       };
       req.onerror = () => {
         window.clearTimeout(timer);
-        finish(false);
+        finish('error');
       };
       req.onblocked = () => {
         window.clearTimeout(timer);
-        finish(false);
+        finish('timeout');
       };
       req.onsuccess = () => {
         try {
@@ -128,38 +128,40 @@ async function probeIndexedDbUsable(): Promise<boolean> {
             } catch {
               // ignore close error
             }
-            finish(true);
+            finish('ok');
           };
           tx.onerror = () => {
             window.clearTimeout(timer);
             try {
               probeDb.close();
             } catch {}
-            finish(false);
+            finish('error');
           };
           tx.onabort = () => {
             window.clearTimeout(timer);
             try {
               probeDb.close();
             } catch {}
-            finish(false);
+            finish('error');
           };
         } catch {
           window.clearTimeout(timer);
-          finish(false);
+          finish('error');
         }
       };
     } catch {
       window.clearTimeout(timer);
-      finish(false);
+      finish('error');
     }
   });
 }
 
 const app = initializeApp(firebaseConfig);
-const canUsePersistentIdb = await probeIndexedDbUsable();
+const idbProbeResult = await probeIndexedDbUsable();
+const canUsePersistentIdb = idbProbeResult === 'ok';
 
-if (!canUsePersistentIdb) {
+// Only permanently remember fallback on real IDB errors/corruption; slow timeouts retry next load.
+if (idbProbeResult === 'error') {
   markFirestoreMemoryFallbackNeeded();
 }
 

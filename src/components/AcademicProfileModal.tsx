@@ -25,22 +25,22 @@ export interface AcademicProfileModalProps {
 }
 
 const COMMON_BOARDS = [
-  { id: 'CBSE', label: 'CBSE', desc: 'Central Board (NCERT Pattern)' },
-  { id: 'ICSE', label: 'ICSE / ISC', desc: 'CISCE Council Standard' },
-  { id: 'State Board', label: 'State Board', desc: 'Regional State Syllabus' },
-  { id: 'Cambridge / IGCSE', label: 'Cambridge / IGCSE', desc: 'UK International Standard' },
-  { id: 'IB', label: 'IB (MYP / DP)', desc: 'International Baccalaureate' },
-  { id: 'US Common Core / AP', label: 'US / Common Core', desc: 'American Standard & AP' },
-  { id: 'Other', label: 'Other', desc: 'Custom Curriculum' },
+  { id: 'CBSE', label: 'CBSE', desc: 'Central Board (NCERT Pattern)', available: true },
+  { id: 'ICSE', label: 'ICSE / ISC', desc: 'CISCE Council Standard', available: false },
+  { id: 'State Board', label: 'State Board', desc: 'Regional State Syllabus', available: false },
+  { id: 'Cambridge / IGCSE', label: 'Cambridge / IGCSE', desc: 'UK International Standard', available: false },
+  { id: 'IB', label: 'IB (MYP / DP)', desc: 'International Baccalaureate', available: false },
+  { id: 'US Common Core / AP', label: 'US / Common Core', desc: 'American Standard & AP', available: false },
+  { id: 'Other', label: 'Other', desc: 'Custom Curriculum', available: false },
 ];
 
 const COMMON_CLASSES = [
-  'Class 9',
-  'Class 10',
-  'Class 11',
-  'Class 12',
-  'Grade 6-8',
-  'College / Degree',
+  { id: 'Class 9', label: 'Class 9', available: false },
+  { id: 'Class 10', label: 'Grade 10 (Class 10)', available: true },
+  { id: 'Class 11', label: 'Class 11', available: false },
+  { id: 'Class 12', label: 'Class 12', available: false },
+  { id: 'Grade 6-8', label: 'Grade 6-8', available: false },
+  { id: 'College / Degree', label: 'College / Degree', available: false },
 ];
 
 const COMMON_COUNTRIES = [
@@ -64,10 +64,8 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
   onSave,
   isMandatoryPrompt = false,
 }) => {
-  const [board, setBoard] = useState(currentBoard);
-  const [customBoard, setCustomBoard] = useState('');
-  const [studentClass, setStudentClass] = useState(currentClass);
-  const [customClass, setCustomClass] = useState('');
+  const [board, setBoard] = useState('CBSE');
+  const [studentClass, setStudentClass] = useState('Class 10');
   const [country, setCountry] = useState(currentCountry || 'India');
   const [school, setSchool] = useState(currentSchool);
   const [isSaving, setIsSaving] = useState(false);
@@ -75,14 +73,8 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
 
   useEffect(() => {
     if (isOpen) {
-      setBoard(currentBoard || 'CBSE');
-      const isKnownBoard = COMMON_BOARDS.some((b) => b.id === currentBoard);
-      setCustomBoard(!isKnownBoard && currentBoard ? currentBoard : '');
-
-      setStudentClass(currentClass || 'Class 10');
-      const isKnownClass = COMMON_CLASSES.includes(currentClass);
-      setCustomClass(!isKnownClass && currentClass ? currentClass : '');
-
+      setBoard('CBSE');
+      setStudentClass('Class 10');
       setCountry(currentCountry || 'India');
       setSchool(currentSchool || '');
       setError(null);
@@ -93,8 +85,8 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    const finalBoard = board === 'Other' ? customBoard.trim() : board.trim();
-    const finalClass = studentClass === 'Other' ? customClass.trim() : studentClass.trim();
+    const finalBoard = 'CBSE';
+    const finalClass = 'Class 10';
     const finalCountry = country.trim();
     const finalSchool = school.trim();
 
@@ -129,25 +121,25 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
       onClick={() => {
         if (!isSaving && !isMandatoryPrompt) onClose();
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4 overflow-y-auto"
+      className="fixed inset-0 z-50 flex items-start sm:items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-4 overflow-y-auto"
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-lg bg-white border border-slate-200 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 my-8"
+        className="w-full max-w-lg max-h-[calc(100dvh-1.5rem)] sm:max-h-[calc(100dvh-2rem)] flex flex-col bg-white border border-slate-200 rounded-3xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 sm:my-auto"
       >
         {/* Header */}
-        <div className="bg-gradient-to-r from-emerald-600 via-emerald-700 to-teal-800 p-6 text-white relative">
-          <div className="flex items-center gap-3">
-            <div className="w-12 h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shrink-0">
-              <GraduationCap className="w-6 h-6" />
+        <div className="bg-gradient-to-r from-emerald-600 via-emerald-700 to-teal-800 p-4 sm:p-6 text-white relative shrink-0">
+          <div className="flex items-center gap-3 pr-8 sm:pr-0">
+            <div className="w-10 h-10 sm:w-12 sm:h-12 rounded-2xl bg-white/15 backdrop-blur-sm border border-white/20 flex items-center justify-center text-white shrink-0">
+              <GraduationCap className="w-5 h-5 sm:w-6 sm:h-6" />
             </div>
-            <div>
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="text-[11px] font-mono font-bold tracking-wider uppercase bg-white/20 px-2 py-0.5 rounded-full">
                   Curriculum Personalization
                 </span>
               </div>
-              <h2 className="font-display text-xl font-bold mt-1 text-white">
+              <h2 className="font-display text-lg sm:text-xl font-bold mt-1 text-white">
                 Set Your Academic Board &amp; Class
               </h2>
               <p className="text-xs text-emerald-100 mt-0.5">
@@ -161,7 +153,7 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
               type="button"
               disabled={isSaving}
               onClick={onClose}
-              className="absolute right-4 top-4 p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+              className="absolute right-3 top-3 sm:right-4 sm:top-4 p-2 rounded-xl text-white/70 hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
             >
               <X className="w-5 h-5" />
             </button>
@@ -169,7 +161,8 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
         </div>
 
         {/* Form Body */}
-        <form onSubmit={handleSubmit} className="p-6 space-y-5 text-xs sm:text-sm">
+        <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 text-xs sm:text-sm">
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-4 sm:p-6 space-y-5">
           {/* Board Selection */}
           <div className="space-y-2">
             <label className="block text-xs font-bold text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
@@ -179,42 +172,30 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
             </label>
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
               {COMMON_BOARDS.map((b) => {
-                const isSelected = board === b.id;
+                const isSelected = board === b.id && b.available;
                 return (
                   <button
                     key={b.id}
                     type="button"
+                    disabled={!b.available}
                     onClick={() => {
+                      if (!b.available) return;
                       setBoard(b.id);
-                      if (b.id !== 'Other') setCustomBoard('');
                     }}
-                    className={`p-2.5 rounded-xl border text-left transition-all cursor-pointer flex flex-col justify-between ${
+                    className={`p-2.5 rounded-xl border text-left transition-all flex flex-col justify-between ${
                       isSelected
-                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold ring-2 ring-emerald-500/20'
-                        : 'border-slate-200 bg-slate-50/50 hover:bg-slate-100 text-slate-700'
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-950 font-bold ring-2 ring-emerald-500/20 cursor-pointer'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-400 opacity-75 cursor-not-allowed'
                     }`}
                   >
                     <span className="font-semibold text-xs">{b.label}</span>
-                    <span className="text-[10px] text-slate-400 font-normal line-clamp-1 mt-0.5">
-                      {b.desc}
+                    <span className={`text-[10px] font-normal mt-0.5 ${b.available ? 'text-emerald-700' : 'text-slate-400'}`}>
+                      {b.available ? b.desc : 'Coming Soon'}
                     </span>
                   </button>
                 );
               })}
             </div>
-
-            {board === 'Other' && (
-              <div className="mt-2">
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={customBoard}
-                  onChange={(e) => setCustomBoard(e.target.value)}
-                  placeholder="Specify board (e.g. Maharashtra State Board, Edexcel)"
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
-                />
-              </div>
-            )}
           </div>
 
           {/* Class / Grade Selection */}
@@ -226,50 +207,41 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
             </label>
             <div className="flex flex-wrap gap-2">
               {COMMON_CLASSES.map((cls) => {
-                const isSelected = studentClass === cls;
+                const isSelected = studentClass === cls.id && cls.available;
                 return (
                   <button
-                    key={cls}
+                    key={cls.id}
                     type="button"
+                    disabled={!cls.available}
                     onClick={() => {
-                      setStudentClass(cls);
-                      setCustomClass('');
+                      if (!cls.available) return;
+                      setStudentClass(cls.id);
                     }}
-                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all inline-flex items-center gap-1.5 ${
                       isSelected
-                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs'
-                        : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
+                        ? 'border-emerald-600 bg-emerald-600 text-white shadow-xs cursor-pointer'
+                        : 'border-slate-200 bg-slate-50/60 text-slate-400 opacity-75 cursor-not-allowed'
                     }`}
                   >
-                    {cls}
+                    <span>{cls.label}</span>
+                    {!cls.available && (
+                      <span className="text-[10px] font-normal text-slate-400">· Coming Soon</span>
+                    )}
                   </button>
                 );
               })}
               <button
                 type="button"
-                onClick={() => setStudentClass('Other')}
-                className={`px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
-                  studentClass === 'Other'
-                    ? 'border-emerald-600 bg-emerald-600 text-white'
-                    : 'border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700'
-                }`}
+                disabled
+                className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50/60 text-slate-400 opacity-75 text-xs font-semibold cursor-not-allowed inline-flex items-center gap-1.5"
               >
-                Other
+                <span>Other</span>
+                <span className="text-[10px] font-normal text-slate-400">· Coming Soon</span>
               </button>
             </div>
-
-            {studentClass === 'Other' && (
-              <div className="mt-2">
-                <input
-                  type="text"
-                  maxLength={80}
-                  value={customClass}
-                  onChange={(e) => setCustomClass(e.target.value)}
-                  placeholder="Specify class or grade (e.g. 10th Standard - Section A)"
-                  className="w-full px-3.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
-                />
-              </div>
-            )}
+            <p className="text-[11px] text-slate-500">
+              Currently only Grade 10 (CBSE) is available. More grades and boards are coming soon.
+            </p>
           </div>
 
           {/* Country & School Row */}
@@ -322,9 +294,10 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
               <span>{error}</span>
             </div>
           )}
+          </div>
 
           {/* Action Buttons */}
-          <div className="pt-3 border-t border-slate-100 flex items-center justify-end gap-3">
+          <div className="px-4 py-3 sm:px-6 sm:py-4 border-t border-slate-100 bg-white flex items-center justify-end gap-3 shrink-0">
             {!isMandatoryPrompt && (
               <button
                 type="button"
@@ -338,7 +311,7 @@ export const AcademicProfileModal: React.FC<AcademicProfileModalProps> = ({
             <button
               type="submit"
               disabled={isSaving}
-              className="inline-flex items-center gap-2 px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
+              className="inline-flex items-center gap-2 px-5 sm:px-6 py-2.5 text-xs font-bold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl shadow-xs transition-colors disabled:opacity-50 cursor-pointer"
             >
               {isSaving ? <Loader2 className="w-4 h-4 animate-spin" /> : <CheckCircle2 className="w-4 h-4" />}
               <span>{isSaving ? 'Saving...' : 'Save & Tailor Climb Questions'}</span>

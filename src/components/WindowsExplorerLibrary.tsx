@@ -36,6 +36,7 @@ import {
   Check,
   Lock,
 } from 'lucide-react';
+import { getFolderRoleMeta } from '../lib/folderRoles';
 import { StudyCourse, StudyFolder, DifficultyLevel } from '../types/study';
 import { isDescendantFolder } from '../services/firestoreService';
 import { DiagonalCornerBanner, CompactCornerBannerTag } from './DiagonalCornerBanner';
@@ -1423,6 +1424,16 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                                             <span>Secret</span>
                                           </span>
                                         )}
+                                        {folder.folderRole && folder.folderRole !== 'general' && (() => {
+                                          const roleMeta = getFolderRoleMeta(folder.folderRole);
+                                          return (
+                                            <span
+                                              className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold border rounded-md shrink-0 ${roleMeta.badgeClassName}`}
+                                            >
+                                              {roleMeta.shortLabel}
+                                            </span>
+                                          );
+                                        })()}
                                         {showSecondaryAuto && (
                                           <CompactCornerBannerTag
                                             text={autoBanner.text}

@@ -99,11 +99,14 @@ export interface GamifiedCourse {
   lessons: GamifiedLesson[];
 }
 
+export type StudyFolderRole = 'general' | 'subject' | 'class' | 'academic_year' | 'board';
+
 export interface StudyFolder {
   id: string;
   uid: string;
   name: string;
   description: string;
+  folderRole?: StudyFolderRole;
   parentId?: string | null;
   order?: number;
   bannerText?: string;
@@ -459,4 +462,37 @@ export interface LiveQuizParticipant {
   joinedAt?: unknown;
   updatedAt?: unknown;
 }
+
+export interface TopicBreakdownStat {
+  topic: string;
+  correct: number;
+  total: number;
+}
+
+export interface QuestionAnswerEvent {
+  questionKey: string;
+  topic: string;
+  isCorrect: boolean;
+}
+
+export interface CourseDiagnostic {
+  courseId: string;
+  uid: string;
+  subject: string;
+  attempts: number;
+  correctCount: number;
+  totalQuestions: number;
+  lastScorePercent: number;
+  diagnosticBestPercent: number;
+  diagnosticAttempts: number;
+  weakTopics: string[];
+  topicStats: TopicBreakdownStat[];
+  lastAttemptAtMs: number;
+  firstQuizScorePercent?: number;
+  firstQuizAtMs?: number;
+  seenQuestionTimestamps?: Record<string, number>;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
 

@@ -26,6 +26,7 @@ import {
   getEffectiveBanner,
   useAutoBannerNow,
 } from '../lib/cornerBanners';
+import { getFolderRoleMeta } from '../lib/folderRoles';
 import { StudyCourse, StudyFolder } from '../types/study';
 import { CompactCornerBannerTag, DiagonalCornerBanner } from './DiagonalCornerBanner';
 import { useDeviceDisplayMode } from '../lib/deviceMode';
@@ -966,6 +967,16 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
                                     <span>Secret</span>
                                   </span>
                                 )}
+                                {item.folder?.folderRole && item.folder.folderRole !== 'general' && (() => {
+                                  const roleMeta = getFolderRoleMeta(item.folder.folderRole);
+                                  return (
+                                    <span
+                                      className={`inline-flex items-center px-1.5 py-0.5 text-[10px] font-semibold border rounded-md shrink-0 ${roleMeta.badgeClassName}`}
+                                    >
+                                      {roleMeta.shortLabel}
+                                    </span>
+                                  );
+                                })()}
                                 {showSecondaryFolderAuto && (
                                   <CompactCornerBannerTag
                                     text={autoFolderBanner.text}

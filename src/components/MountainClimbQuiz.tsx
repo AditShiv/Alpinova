@@ -5655,7 +5655,7 @@ export const MountainClimbQuiz: React.FC<MountainClimbQuizProps> = ({
                       : 'bg-white/5 border-white/15'
                   }`}
                 >
-                  <p className={`leading-relaxed mc-theme-fade ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
+                  <p className={`leading-relaxed tv-climb-takeaway mc-theme-fade ${isLight ? 'text-slate-800' : 'text-slate-100'}`}>
                     <span
                       className={`font-semibold mc-theme-fade ${
                         isLight ? 'text-emerald-700' : 'text-emerald-300'
@@ -5669,7 +5669,7 @@ export const MountainClimbQuiz: React.FC<MountainClimbQuizProps> = ({
                     currentQ.explanation.trim().toLowerCase() !==
                       currentQ.expectedAnswer.trim().toLowerCase() && (
                       <p
-                        className={`text-xs leading-relaxed mc-theme-fade ${
+                        className={`text-xs tv-climb-explanation leading-relaxed mc-theme-fade ${
                           isLight ? 'text-slate-600' : 'text-slate-300'
                         }`}
                       >

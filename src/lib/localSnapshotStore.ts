@@ -25,6 +25,19 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
   if (dbPromise) return dbPromise;
 
   dbPromise = new Promise<IDBDatabase | null>((resolve) => {
+    let settled = false;
+    const finish = (db: IDBDatabase | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(db);
+    };
+
+    const timer = window.setTimeout(() => {
+      dbPromise = null;
+      finish(null);
+    }, 2000);
+
     try {
       const req = indexedDB.open(DB_NAME, DB_VERSION);
       req.onupgradeneeded = () => {
@@ -35,6 +48,12 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
       };
       req.onsuccess = () => {
         const db = req.result;
+        if (settled) {
+          try {
+            db.close();
+          } catch {}
+          return;
+        }
         db.onclose = () => {
           dbPromise = null;
         };
@@ -44,19 +63,19 @@ function openSnapshotDb(): Promise<IDBDatabase | null> {
           } catch {}
           dbPromise = null;
         };
-        resolve(db);
+        finish(db);
       };
       req.onerror = () => {
         dbPromise = null;
-        resolve(null);
+        finish(null);
       };
       req.onblocked = () => {
         dbPromise = null;
-        resolve(null);
+        finish(null);
       };
     } catch {
       dbPromise = null;
-      resolve(null);
+      finish(null);
     }
   });
   return dbPromise;
@@ -112,6 +131,15 @@ export async function loadSnapshot<T>(key: string): Promise<SnapshotEnvelope<T> 
   }
 
   return new Promise<SnapshotEnvelope<T> | null>((resolve) => {
+    let settled = false;
+    const finish = (val: SnapshotEnvelope<T> | null) => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve(val);
+    };
+    const timer = window.setTimeout(() => finish(mem || null), 1500);
+
     try {
       const tx = db.transaction(STORE_NAME, 'readonly');
       const store = tx.objectStore(STORE_NAME);
@@ -120,14 +148,15 @@ export async function loadSnapshot<T>(key: string): Promise<SnapshotEnvelope<T> 
         const res = req.result as SnapshotEnvelope<T> | undefined;
         if (res && res.data !== undefined) {
           memoryFallback.set(key, res as SnapshotEnvelope<unknown>);
-          resolve(res);
+          finish(res);
         } else {
-          resolve(mem || null);
+          finish(mem || null);
         }
       };
-      req.onerror = () => resolve(mem || null);
+      req.onerror = () => finish(mem || null);
+      tx.onabort = () => finish(mem || null);
     } catch {
-      resolve(mem || null);
+      finish(mem || null);
     }
   });
 }
@@ -150,15 +179,24 @@ export async function saveSnapshot<T>(
   if (!db) return;
 
   await new Promise<void>((resolve) => {
+    let settled = false;
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      window.clearTimeout(timer);
+      resolve();
+    };
+    const timer = window.setTimeout(finish, 2000);
+
     try {
       const tx = db.transaction(STORE_NAME, 'readwrite');
       const store = tx.objectStore(STORE_NAME);
       const req = store.put(envelope, key);
-      req.onsuccess = () => resolve();
-      req.onerror = () => resolve();
-      tx.onabort = () => resolve();
+      req.onsuccess = finish;
+      req.onerror = finish;
+      tx.onabort = finish;
     } catch {
-      resolve();
+      finish();
     }
   });
 }
@@ -188,6 +226,7 @@ export async function clearUserSnapshots(uid: string): Promise<void> {
     SNAPSHOT_KEYS.userCustomQuizzes(uid),
     SNAPSHOT_KEYS.userRequests(uid),
     SNAPSHOT_KEYS.userContentReports(uid),
+    SNAPSHOT_KEYS.userDiagnostics(uid),
   ];
   await Promise.all(keys.map((k) => deleteSnapshot(k)));
 }
@@ -208,6 +247,7 @@ export const SNAPSHOT_KEYS = {
   userCustomQuizzes: (uid: string) => `user_${uid}_custom_quizzes_v1`,
   userRequests: (uid: string) => `user_${uid}_requests_v1`,
   userContentReports: (uid: string) => `user_${uid}_content_reports_v1`,
+  userDiagnostics: (uid: string) => `user_${uid}_diagnostics_v1`,
 } as const;
 
 export function getMaxUpdatedAtMs(items: Array<{ updatedAt?: unknown; createdAt?: unknown }>): number {

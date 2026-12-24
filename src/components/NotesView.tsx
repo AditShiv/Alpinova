@@ -60,7 +60,11 @@ interface NotesViewProps {
   onReportAiContent?: (target: AiContentTarget) => void;
   onActivateDoubleRations?: () => Promise<void>;
   onConsumeCompassClue?: () => Promise<void>;
-  onSaveQuizScore: (scorePercent: number, coinsDelta?: number) => Promise<number>;
+  onSaveQuizScore: (
+    scorePercent: number,
+    coinsDelta?: number,
+    answerEvents?: Array<{ questionKey: string; topic: string; isCorrect: boolean }>
+  ) => Promise<number>;
   onSwitchToClimb: () => void;
   onSwitchToFlashcards: () => void;
   onOpenCallOllie?: (course: StudyCourse) => void;
@@ -254,9 +258,31 @@ export const NotesView: React.FC<NotesViewProps> = ({
     }
 
     const percent = Math.round((updatedCorrectCount / totalQuestions) * 100);
+    const answerEvents = shuffledPracticeQuiz
+      .filter((q) => quizAnswers[q.id] !== undefined)
+      .map((q) => {
+        const promptText = q.question || '';
+        const norm = promptText
+          .toLowerCase()
+          .replace(/[–—-]/g, ' ')
+          .replace(/[^a-z0-9\s]/g, ' ')
+          .replace(/\s+/g, ' ')
+          .trim() || q.id;
+        let hash = 0x811c9dc5;
+        for (let i = 0; i < norm.length; i += 1) {
+          hash ^= norm.charCodeAt(i);
+          hash = Math.imul(hash, 0x01000193);
+        }
+        return {
+          questionKey: `q_${(hash >>> 0).toString(16).padStart(8, '0')}`,
+          topic: course.title.trim().slice(0, 80),
+          isCorrect: quizAnswers[q.id] === q.correctIndex,
+        };
+      });
+
     setSavingScore(true);
     try {
-      const xp = await onSaveQuizScore(percent, coinsAwarded);
+      const xp = await onSaveQuizScore(percent, coinsAwarded, answerEvents);
       setAwardedXp(xp);
     } finally {
       setSavingScore(false);

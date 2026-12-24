@@ -477,13 +477,14 @@ service cloud.firestore {
         'id', 'uid', 'name', 'description', 'createdAt', 'updatedAt'
       ])
       && data.keys().hasOnly([
-        'id', 'uid', 'name', 'description', 'parentId', 'order',
+        'id', 'uid', 'name', 'description', 'folderRole', 'parentId', 'order',
         'bannerText', 'bannerColor', 'isReleased', 'createdAt', 'updatedAt'
       ])
       && data.id is string && data.id == folderId
       && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
       && data.name is string && data.name.size() >= 1 && data.name.size() <= 80
       && data.description is string && data.description.size() <= 300
+      && (!('folderRole' in data) || data.folderRole in ['general', 'subject', 'class', 'academic_year', 'board'])
       && (!('parentId' in data) || (data.parentId is string && (data.parentId == '' || isValidId(data.parentId))))
       && (!('order' in data) || (data.order is int || data.order is float))
       && (!('bannerText' in data) || (data.bannerText is string && data.bannerText.size() <= 24))
@@ -547,6 +548,41 @@ service cloud.firestore {
       && (data.completedLessonIds.size() == 0 || data.completedLessonIds[0] is string)
       && isNonNegNumber(data.practiceQuizBestScore) && data.practiceQuizBestScore <= 100
       && isNonNegNumber(data.earnedXp) && data.earnedXp <= 100000
+      && (!('createdAt' in data) || data.createdAt is timestamp)
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCourseDiagnostic(data, userId, courseId) {
+      return data.keys().hasAll([
+        'courseId', 'uid', 'subject', 'attempts', 'correctCount', 'totalQuestions',
+        'lastScorePercent', 'diagnosticBestPercent', 'diagnosticAttempts',
+        'weakTopics', 'topicStats', 'lastAttemptAtMs', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'courseId', 'uid', 'subject', 'attempts', 'correctCount', 'totalQuestions',
+        'lastScorePercent', 'diagnosticBestPercent', 'diagnosticAttempts',
+        'weakTopics', 'topicStats', 'lastAttemptAtMs',
+        'firstQuizScorePercent', 'firstQuizAtMs', 'seenQuestionTimestamps',
+        'createdAt', 'updatedAt'
+      ])
+      && data.courseId is string && data.courseId == courseId && isValidId(data.courseId)
+      && data.uid is string && data.uid == request.auth.uid && data.uid == userId && isValidId(data.uid)
+      && data.subject is string && data.subject.size() >= 1 && data.subject.size() <= 80
+      && data.attempts is int && data.attempts >= 0 && data.attempts <= 100000
+      && data.correctCount is int && data.correctCount >= 0 && data.correctCount <= 1000000
+      && data.totalQuestions is int && data.totalQuestions >= 0 && data.totalQuestions <= 1000000
+      && data.correctCount <= data.totalQuestions
+      && data.lastScorePercent is int && data.lastScorePercent >= 0 && data.lastScorePercent <= 100
+      && data.diagnosticBestPercent is int && data.diagnosticBestPercent >= 0 && data.diagnosticBestPercent <= 100
+      && data.diagnosticAttempts is int && data.diagnosticAttempts >= 0 && data.diagnosticAttempts <= 100000
+      && isBoundedList(data.weakTopics, 12)
+      && (data.weakTopics.size() == 0 || (data.weakTopics[0] is string && data.weakTopics[0].size() <= 80))
+      && isBoundedList(data.topicStats, 20)
+      && (data.topicStats.size() == 0 || data.topicStats[0] is map)
+      && isNonNegNumber(data.lastAttemptAtMs)
+      && (!('firstQuizScorePercent' in data) || (data.firstQuizScorePercent is int && data.firstQuizScorePercent >= 0 && data.firstQuizScorePercent <= 100))
+      && (!('firstQuizAtMs' in data) || isNonNegNumber(data.firstQuizAtMs))
+      && (!('seenQuestionTimestamps' in data) || (data.seenQuestionTimestamps is map && data.seenQuestionTimestamps.size() <= 100))
       && (!('createdAt' in data) || data.createdAt is timestamp)
       && data.updatedAt is timestamp;
     }
@@ -737,7 +773,7 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && (
           incoming().diff(existing()).affectedKeys().hasOnly([
-            'name', 'description', 'parentId', 'order', 'bannerText', 'bannerColor', 'isReleased', 'updatedAt'
+            'name', 'description', 'folderRole', 'parentId', 'order', 'bannerText', 'bannerColor', 'isReleased', 'updatedAt'
           ])
         );
       allow delete: if isValidId(folderId) && isAdmin();
@@ -1025,6 +1061,37 @@ service cloud.firestore {
         && isOwner(userId)
         && exists(/databases/$(database)/documents/users/$(userId));
     }
+
+      // 2A-bis. Per-User Diagnostic Stats & Topic Breakdown for Strengths & Weaknesses
+      match /courseDiagnostics/{courseId} {
+        allow get: if isValidId(userId) && isValidId(courseId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId) && existing().uid == request.auth.uid;
+        allow create: if isValidId(userId) && isValidId(courseId)
+          && isOwner(userId)
+          && isValidCourseDiagnostic(incoming(), userId, courseId)
+          && (!('createdAt' in incoming()) || incoming().createdAt == request.time)
+          && incoming().updatedAt == request.time
+          && existsAfter(/databases/$(database)/documents/users/$(userId))
+          && existsAfter(/databases/$(database)/documents/courses/$(courseId));
+        allow update: if isValidId(userId) && isValidId(courseId)
+          && isOwner(userId)
+          && isValidCourseDiagnostic(incoming(), userId, courseId)
+          && incoming().courseId == existing().courseId
+          && incoming().uid == existing().uid
+          && (!('createdAt' in existing()) || !('createdAt' in incoming()) || incoming().createdAt == existing().createdAt)
+          && incoming().updatedAt == request.time
+          && exists(/databases/$(database)/documents/users/$(userId))
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'subject', 'attempts', 'correctCount', 'totalQuestions',
+            'lastScorePercent', 'diagnosticBestPercent', 'diagnosticAttempts',
+            'weakTopics', 'topicStats', 'lastAttemptAtMs',
+            'firstQuizScorePercent', 'firstQuizAtMs', 'seenQuestionTimestamps',
+            'updatedAt'
+          ]);
+        allow delete: if isValidId(userId) && isValidId(courseId)
+          && isOwner(userId)
+          && exists(/databases/$(database)/documents/users/$(userId));
+      }
 
       // 2B. Legacy User Courses (Create/Update blocked; Read/Delete kept for admin migration & account deletion)
       match /courses/{courseId} {

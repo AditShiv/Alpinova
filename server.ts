@@ -125,24 +125,270 @@ async function verifyAdminBearerToken(
 
 const PORT = 3000;
 
-const ai = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY,
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+const ADMIN_AI_KEY_DIR = path.resolve(__dirname, '.data');
+const ADMIN_AI_KEY_FILE = path.resolve(ADMIN_AI_KEY_DIR, 'admin-ai-key.json');
 
-const ttsAi = new GoogleGenAI({
-  apiKey: process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY,
-  apiVersion: 'v1beta',
-  httpOptions: {
-    headers: {
-      'User-Agent': 'aistudio-build',
-    },
-  },
-});
+interface AdminAiKeyConfig {
+  enabled: boolean;
+  customApiKey: string;
+  updatedAt: number | null;
+}
+
+function loadAdminAiKeyConfig(): AdminAiKeyConfig {
+  try {
+    if (!fs.existsSync(ADMIN_AI_KEY_FILE)) {
+      return { enabled: false, customApiKey: '', updatedAt: null };
+    }
+    const raw = JSON.parse(fs.readFileSync(ADMIN_AI_KEY_FILE, 'utf8')) as Partial<AdminAiKeyConfig>;
+    const customApiKey = typeof raw.customApiKey === 'string' ? raw.customApiKey.trim() : '';
+    const enabled = Boolean(raw.enabled && customApiKey);
+    const updatedAt = typeof raw.updatedAt === 'number' && Number.isFinite(raw.updatedAt) ? raw.updatedAt : null;
+    return { enabled, customApiKey, updatedAt };
+  } catch {
+    return { enabled: false, customApiKey: '', updatedAt: null };
+  }
+}
+
+function saveAdminAiKeyConfig(next: AdminAiKeyConfig): void {
+  const safeTarget = path.resolve(ADMIN_AI_KEY_FILE);
+  if (!safeTarget.startsWith(ADMIN_AI_KEY_DIR + path.sep)) {
+    throw new Error('Invalid key storage path.');
+  }
+  fs.mkdirSync(ADMIN_AI_KEY_DIR, { recursive: true, mode: 0o700 });
+  fs.writeFileSync(safeTarget, JSON.stringify(next, null, 2), {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
+let adminAiKeyConfig: AdminAiKeyConfig = loadAdminAiKeyConfig();
+
+// Cross-device, all-locations Firebase quota aggregation (zero Firestore quota cost)
+const FIREBASE_QUOTA_FILE = path.resolve(ADMIN_AI_KEY_DIR, 'firebase-quota-totals.json');
+const MAX_QUOTA_HISTORY_DAYS = 14;
+const MAX_TRACKED_DEVICES_PER_DAY = 1000;
+
+interface DailyFirebaseQuotaRecord {
+  pacificDate: string;
+  reads: number;
+  writes: number;
+  deletes: number;
+  listenerEvents: number;
+  cacheHits: number;
+  quotaErrorsToday: number;
+  lastQuotaError: string | null;
+  lastQuotaErrorAt: number | null;
+  lastActivityAt: number | null;
+  deviceHashes: string[];
+}
+
+interface FirebaseQuotaStore {
+  days: Record<string, DailyFirebaseQuotaRecord>;
+}
+
+function createEmptyDailyFirebaseRecord(pacificDate: string): DailyFirebaseQuotaRecord {
+  return {
+    pacificDate,
+    reads: 0,
+    writes: 0,
+    deletes: 0,
+    listenerEvents: 0,
+    cacheHits: 0,
+    quotaErrorsToday: 0,
+    lastQuotaError: null,
+    lastQuotaErrorAt: null,
+    lastActivityAt: null,
+    deviceHashes: [],
+  };
+}
+
+function loadFirebaseQuotaStore(): FirebaseQuotaStore {
+  try {
+    if (!fs.existsSync(FIREBASE_QUOTA_FILE)) {
+      return { days: {} };
+    }
+    const raw = JSON.parse(fs.readFileSync(FIREBASE_QUOTA_FILE, 'utf8')) as Partial<FirebaseQuotaStore>;
+    const days: Record<string, DailyFirebaseQuotaRecord> = {};
+    if (raw && raw.days && typeof raw.days === 'object') {
+      for (const [dateKey, entry] of Object.entries(raw.days)) {
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(dateKey) || !entry || typeof entry !== 'object') continue;
+        days[dateKey] = {
+          pacificDate: dateKey,
+          reads: Math.max(0, Math.round(Number(entry.reads) || 0)),
+          writes: Math.max(0, Math.round(Number(entry.writes) || 0)),
+          deletes: Math.max(0, Math.round(Number(entry.deletes) || 0)),
+          listenerEvents: Math.max(0, Math.round(Number(entry.listenerEvents) || 0)),
+          cacheHits: Math.max(0, Math.round(Number(entry.cacheHits) || 0)),
+          quotaErrorsToday: Math.max(0, Math.round(Number(entry.quotaErrorsToday) || 0)),
+          lastQuotaError: typeof entry.lastQuotaError === 'string' ? entry.lastQuotaError.slice(0, 240) : null,
+          lastQuotaErrorAt:
+            typeof entry.lastQuotaErrorAt === 'number' && Number.isFinite(entry.lastQuotaErrorAt)
+              ? entry.lastQuotaErrorAt
+              : null,
+          lastActivityAt:
+            typeof entry.lastActivityAt === 'number' && Number.isFinite(entry.lastActivityAt)
+              ? entry.lastActivityAt
+              : null,
+          deviceHashes: Array.isArray(entry.deviceHashes)
+            ? entry.deviceHashes
+                .filter((h): h is string => typeof h === 'string' && h.length > 0 && h.length <= 32)
+                .slice(0, MAX_TRACKED_DEVICES_PER_DAY)
+            : [],
+        };
+      }
+    }
+    return { days };
+  } catch {
+    return { days: {} };
+  }
+}
+
+let firebaseQuotaStore: FirebaseQuotaStore = loadFirebaseQuotaStore();
+let firebaseQuotaSaveTimer: NodeJS.Timeout | null = null;
+const firebaseTelemetryLastReportByUid = new Map<string, number>();
+
+function pruneFirebaseQuotaStore(): void {
+  const keys = Object.keys(firebaseQuotaStore.days).sort();
+  if (keys.length > MAX_QUOTA_HISTORY_DAYS) {
+    const toRemove = keys.slice(0, keys.length - MAX_QUOTA_HISTORY_DAYS);
+    for (const k of toRemove) {
+      delete firebaseQuotaStore.days[k];
+    }
+  }
+}
+
+function flushFirebaseQuotaStoreSync(): void {
+  if (firebaseQuotaSaveTimer) {
+    clearTimeout(firebaseQuotaSaveTimer);
+    firebaseQuotaSaveTimer = null;
+  }
+  try {
+    pruneFirebaseQuotaStore();
+    const safeTarget = path.resolve(FIREBASE_QUOTA_FILE);
+    if (!safeTarget.startsWith(ADMIN_AI_KEY_DIR + path.sep)) return;
+    fs.mkdirSync(ADMIN_AI_KEY_DIR, { recursive: true, mode: 0o700 });
+    fs.writeFileSync(safeTarget, JSON.stringify(firebaseQuotaStore, null, 2), {
+      encoding: 'utf8',
+      mode: 0o600,
+    });
+  } catch {
+    // non-fatal persistence error
+  }
+}
+
+function scheduleFirebaseQuotaSave(): void {
+  if (firebaseQuotaSaveTimer) return;
+  firebaseQuotaSaveTimer = setTimeout(() => {
+    flushFirebaseQuotaStoreSync();
+  }, 1500);
+}
+
+function clampTelemetryInt(val: unknown, max: number): number {
+  const n = Number(val);
+  if (!Number.isFinite(n) || n <= 0) return 0;
+  return Math.min(max, Math.round(n));
+}
+
+function hashTelemetryDeviceId(rawId: unknown, uid: string): string {
+  const cleaned =
+    typeof rawId === 'string' && /^[a-zA-Z0-9_-]{6,64}$/.test(rawId.trim())
+      ? rawId.trim()
+      : uid.slice(0, 32);
+  return crypto.createHash('sha256').update(`alpinova-fbq:${cleaned}`).digest('hex').slice(0, 16);
+}
+
+function getBuiltInGeminiApiKey(): string | undefined {
+  const key = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+  return key && key.trim() ? key.trim() : undefined;
+}
+
+function getActiveGeminiApiKey(): string | undefined {
+  if (adminAiKeyConfig.enabled && adminAiKeyConfig.customApiKey) {
+    return adminAiKeyConfig.customApiKey;
+  }
+  return getBuiltInGeminiApiKey();
+}
+
+function getActiveGeminiKeySource(): 'custom' | 'builtin' | 'none' {
+  if (adminAiKeyConfig.enabled && adminAiKeyConfig.customApiKey) {
+    return 'custom';
+  }
+  if (getBuiltInGeminiApiKey()) {
+    return 'builtin';
+  }
+  return 'none';
+}
+
+function maskApiKey(raw: string): string | null {
+  const trimmed = raw.trim();
+  if (!trimmed) return null;
+  if (trimmed.length <= 10) return '••••••••';
+  return `${trimmed.slice(0, 4)}••••${trimmed.slice(-4)}`;
+}
+
+function scrubSecretFromMessage(msg: string, secret?: string): string {
+  let out = String(msg || '');
+  if (secret && secret.length >= 6) {
+    out = out.split(secret).join('[REDACTED]');
+  }
+  return out;
+}
+
+function buildAdminAiKeyStatusPayload() {
+  const hasCustomKey = Boolean(adminAiKeyConfig.customApiKey);
+  const hasBuiltInKey = Boolean(getBuiltInGeminiApiKey());
+  return {
+    enabled: Boolean(adminAiKeyConfig.enabled && hasCustomKey),
+    hasCustomKey,
+    maskedCustomKey: hasCustomKey ? maskApiKey(adminAiKeyConfig.customApiKey) : null,
+    hasBuiltInKey,
+    activeSource: getActiveGeminiKeySource(),
+    updatedAt: adminAiKeyConfig.updatedAt,
+  };
+}
+
+let cachedGeminiKey = '';
+let cachedAiClient: GoogleGenAI | null = null;
+let cachedTtsAiClient: GoogleGenAI | null = null;
+
+function resetGeminiClientCache(): void {
+  cachedGeminiKey = '';
+  cachedAiClient = null;
+  cachedTtsAiClient = null;
+}
+
+function getAiClient(): GoogleGenAI {
+  const activeKey = getActiveGeminiApiKey() || '';
+  if (!cachedAiClient || cachedGeminiKey !== activeKey) {
+    cachedGeminiKey = activeKey;
+    cachedAiClient = new GoogleGenAI({
+      apiKey: activeKey,
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+    cachedTtsAiClient = new GoogleGenAI({
+      apiKey: activeKey,
+      apiVersion: 'v1beta',
+      httpOptions: {
+        headers: {
+          'User-Agent': 'aistudio-build',
+        },
+      },
+    });
+  }
+  return cachedAiClient;
+}
+
+function getTtsAiClient(): GoogleGenAI {
+  const activeKey = getActiveGeminiApiKey() || '';
+  if (!cachedTtsAiClient || cachedGeminiKey !== activeKey) {
+    getAiClient();
+  }
+  return cachedTtsAiClient!;
+}
 
 const upload = multer({
   storage: multer.memoryStorage(),
@@ -879,7 +1125,7 @@ function buildFriendlyQuotaError(retryMs: number, isDailyLimit: boolean): Error 
 }
 
 function getClientForModel(_model: string) {
-  return ttsAi;
+  return getTtsAiClient();
 }
 
 type GeminiFeatureKey =
@@ -1196,9 +1442,9 @@ async function startServer() {
         return res.status(authCheck.status).json({ error: authCheck.error });
       }
 
-      if (!(process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY)) {
+      if (!getActiveGeminiApiKey()) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured. Please add a built-in key or enable your custom admin API key in Settings.',
         });
       }
 
@@ -1366,7 +1612,7 @@ async function startServer() {
           };
 
           if (usesInteractions && thinkingLevel) {
-            const stream = await ai.interactions.create(
+            const stream = await getAiClient().interactions.create(
               {
                 model,
                 input: interactionInput,
@@ -1518,9 +1764,9 @@ async function startServer() {
         return res.status(authCheck.status).json({ error: authCheck.error });
       }
 
-      if (!(process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY)) {
+      if (!getActiveGeminiApiKey()) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured. Please add a built-in key or enable your custom admin API key in Settings.',
         });
       }
 
@@ -2347,9 +2593,9 @@ ${JSON.stringify(params.payloadToTranslate)}`;
         return res.status(authCheck.status).json({ error: authCheck.error });
       }
 
-      if (!(process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY)) {
+      if (!getActiveGeminiApiKey()) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured. Please add a built-in key or enable your custom admin API key in Settings.',
         });
       }
 
@@ -2526,7 +2772,7 @@ This is a full quality upgrade of an existing Alpinova™ chapter${
         let notifiedThinking = false;
 
         try {
-          const stream = await ai.interactions.create(
+          const stream = await getAiClient().interactions.create(
             {
               model,
               input: interactionInput,
@@ -2713,10 +2959,10 @@ This is a full quality upgrade of an existing Alpinova™ chapter${
 
   app.post('/api/ask-mascot', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -2808,10 +3054,10 @@ This is a full quality upgrade of an existing Alpinova™ chapter${
 
   app.post('/api/grade-subjective', async (req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -2884,7 +3130,7 @@ Score the student's written answer from 0 to 10 marks against the Reference Corr
 
       for (const model of gradingCascade) {
         try {
-          const response = await ai.models.generateContent({
+          const response = await getAiClient().models.generateContent({
             model,
             contents: promptText,
             config: {
@@ -2952,10 +3198,10 @@ Score the student's written answer from 0 to 10 marks against the Reference Corr
         return res.status(authCheck.status).json({ error: authCheck.error });
       }
 
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -3057,7 +3303,7 @@ ${chapterContext}`;
 
       for (const model of quizCascade) {
         try {
-          const response = await ai.models.generateContent({
+          const response = await getAiClient().models.generateContent({
             model,
             contents: promptText,
             config: {
@@ -3284,10 +3530,10 @@ ${chapterContext}`;
         });
       }
 
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -3306,7 +3552,7 @@ ${chapterContext}`;
       for (let i = 0; i < TTS_MODELS.length && !audioBase64; i++) {
         const model = TTS_MODELS[i];
         try {
-          const response = await ttsAi.models.generateContent({
+          const response = await getTtsAiClient().models.generateContent({
             model,
             contents: [
               {
@@ -3390,10 +3636,10 @@ ${chapterContext}`;
         });
       }
 
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -3417,7 +3663,7 @@ ${chapterContext}`;
         const model = TTS_MODELS[i];
         const pcmChunks: Buffer[] = [];
         try {
-          const responseStream = await ttsAi.models.generateContentStream({
+          const responseStream = await getTtsAiClient().models.generateContentStream({
             model,
             contents: [
               {
@@ -3503,9 +3749,9 @@ ${chapterContext}`;
 
   app.post('/api/lyria-music', async (req, res) => {
     try {
-      if (!process.env.GEMINI_API_KEY_BETA) {
+      if (!getActiveGeminiApiKey()) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -3516,7 +3762,7 @@ ${chapterContext}`;
       const model = 'lyria-3-clip-preview';
 
       try {
-        const response = await ai.models.generateContentStream({
+        const response = await getAiClient().models.generateContentStream({
           model,
           contents: prompt,
         });
@@ -3701,10 +3947,10 @@ ${chapterContext}`;
   // Mint ephemeral Gemini Live API auth token (v1alpha required by Live ephemeral tokens)
   app.post('/api/gemini-live-token', async (_req, res) => {
     try {
-      const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+      const apiKey = getActiveGeminiApiKey();
       if (!apiKey) {
         return res.status(500).json({
-          error: 'GEMINI_API_KEY_BETA is not configured. Please add it in Settings > Secrets.',
+          error: 'No Gemini API key is configured on the server.',
         });
       }
 
@@ -3745,15 +3991,14 @@ ${chapterContext}`;
     }
 
     ensureTelemetryDate();
-    const apiKeyPresent = Boolean(
-      process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY
-    );
+    const apiKeyPresent = Boolean(getActiveGeminiApiKey());
 
     return res.json({
       pacificDate: telemetryDateKey,
       serverStartedAt,
       uptimeSec: Math.round((Date.now() - serverStartedAt) / 1000),
       keyConfigured: apiKeyPresent,
+      keySource: getActiveGeminiKeySource(),
       ttsCooldownUntil: serverTtsQuotaCooldownUntil,
       features: (Object.keys(FEATURE_LABELS) as GeminiFeatureKey[]).map((key) => ({
         key,
@@ -3779,7 +4024,7 @@ ${chapterContext}`;
     }
 
     ensureTelemetryDate();
-    const apiKey = process.env.GEMINI_API_KEY_BETA || process.env.GEMINI_API_KEY;
+    const apiKey = getActiveGeminiApiKey();
     if (!apiKey) {
       return res.status(500).json({
         error: 'Gemini API key is not configured on the server.',
@@ -3791,7 +4036,7 @@ ${chapterContext}`;
       probeModels.map(async (model) => {
         const startedAt = Date.now();
         try {
-          await ttsAi.models.generateContent({
+          await getTtsAiClient().models.generateContent({
             model,
             contents: 'ok',
             config: {
@@ -3843,6 +4088,278 @@ ${chapterContext}`;
       pacificDate: telemetryDateKey,
       results,
     });
+  });
+
+  // Cross-device, all-locations Firebase quota telemetry (zero Firestore quota cost)
+  app.post('/api/telemetry/firebase-usage', async (req, res) => {
+    const authCheck = await verifyFirebaseBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const nowMs = Date.now();
+    const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
+    const reads = clampTelemetryInt(body.reads, 5000);
+    const writes = clampTelemetryInt(body.writes, 2000);
+    const deletes = clampTelemetryInt(body.deletes, 2000);
+    const listenerEvents = clampTelemetryInt(body.listenerEvents, 5000);
+    const cacheHits = clampTelemetryInt(body.cacheHits, 10000);
+    const quotaErrorsToday = clampTelemetryInt(body.quotaErrorsToday, 100);
+    const force = body.force === true;
+
+    const totalDelta = reads + writes + deletes + listenerEvents + cacheHits + quotaErrorsToday;
+    if (totalDelta === 0) {
+      return res.json({ ok: true, ignored: true });
+    }
+
+    const prevReportAt = firebaseTelemetryLastReportByUid.get(authCheck.uid) || 0;
+    if (!force && nowMs - prevReportAt < 5000) {
+      return res.status(429).json({ ok: false, error: 'Too many telemetry reports; retry shortly.' });
+    }
+    firebaseTelemetryLastReportByUid.set(authCheck.uid, nowMs);
+    if (firebaseTelemetryLastReportByUid.size > 2000) {
+      const oldestKey = firebaseTelemetryLastReportByUid.keys().next().value;
+      if (oldestKey) firebaseTelemetryLastReportByUid.delete(oldestKey);
+    }
+
+    const todayKey = getPacificDateKey();
+    const record =
+      firebaseQuotaStore.days[todayKey] || createEmptyDailyFirebaseRecord(todayKey);
+
+    record.reads += reads;
+    record.writes += writes;
+    record.deletes += deletes;
+    record.listenerEvents += listenerEvents;
+    record.cacheHits += cacheHits;
+    record.quotaErrorsToday += quotaErrorsToday;
+    record.lastActivityAt = nowMs;
+
+    if (typeof body.lastQuotaError === 'string' && body.lastQuotaError.trim() && quotaErrorsToday > 0) {
+      record.lastQuotaError = body.lastQuotaError.trim().slice(0, 240);
+      record.lastQuotaErrorAt = nowMs;
+    }
+
+    const deviceHash = hashTelemetryDeviceId(body.deviceId, authCheck.uid);
+    if (
+      !record.deviceHashes.includes(deviceHash) &&
+      record.deviceHashes.length < MAX_TRACKED_DEVICES_PER_DAY
+    ) {
+      record.deviceHashes.push(deviceHash);
+    }
+
+    firebaseQuotaStore.days[todayKey] = record;
+    scheduleFirebaseQuotaSave();
+
+    return res.json({ ok: true, pacificDate: todayKey });
+  });
+
+  app.get('/api/admin/firebase-quota', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const todayKey = getPacificDateKey();
+    const todayRecord =
+      firebaseQuotaStore.days[todayKey] || createEmptyDailyFirebaseRecord(todayKey);
+
+    const history = Object.keys(firebaseQuotaStore.days)
+      .sort()
+      .reverse()
+      .slice(0, 7)
+      .map((dateKey) => {
+        const entry = firebaseQuotaStore.days[dateKey];
+        return {
+          pacificDate: dateKey,
+          reads: entry.reads,
+          writes: entry.writes,
+          deletes: entry.deletes,
+          listenerEvents: entry.listenerEvents,
+          cacheHits: entry.cacheHits,
+          quotaErrorsToday: entry.quotaErrorsToday,
+          activeDevicesCount: entry.deviceHashes.length,
+        };
+      });
+
+    return res.json({
+      pacificDate: todayKey,
+      today: {
+        pacificDate: todayKey,
+        reads: todayRecord.reads,
+        writes: todayRecord.writes,
+        deletes: todayRecord.deletes,
+        listenerEvents: todayRecord.listenerEvents,
+        cacheHits: todayRecord.cacheHits,
+        quotaErrorsToday: todayRecord.quotaErrorsToday,
+        lastQuotaError: todayRecord.lastQuotaError,
+        lastQuotaErrorAt: todayRecord.lastQuotaErrorAt,
+        lastActivityAt: todayRecord.lastActivityAt,
+        activeDevicesCount: todayRecord.deviceHashes.length,
+      },
+      history,
+    });
+  });
+
+  app.post('/api/admin/firebase-quota/reset', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const todayKey = getPacificDateKey();
+    firebaseQuotaStore.days[todayKey] = createEmptyDailyFirebaseRecord(todayKey);
+    flushFirebaseQuotaStoreSync();
+
+    return res.json({ ok: true, pacificDate: todayKey });
+  });
+
+  // Admin-only Custom Gemini API Key Management (server-side storage only)
+  app.get('/api/admin/ai-key', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+    return res.json(buildAdminAiKeyStatusPayload());
+  });
+
+  app.post('/api/admin/ai-key', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const hasApiKeyField = typeof req.body?.apiKey === 'string';
+    const hasEnabledField = typeof req.body?.enabled === 'boolean';
+
+    let nextKey = adminAiKeyConfig.customApiKey;
+    if (hasApiKeyField) {
+      const candidate = String(req.body.apiKey).trim();
+      if (!candidate || candidate.length < 10 || candidate.length > 256 || /\s/.test(candidate)) {
+        return res.status(400).json({
+          error: 'Please enter a valid API key without spaces (10–256 characters).',
+        });
+      }
+      nextKey = candidate;
+    }
+
+    const nextEnabled = hasEnabledField ? Boolean(req.body.enabled) : adminAiKeyConfig.enabled;
+    if (nextEnabled && !nextKey) {
+      return res.status(400).json({
+        error: 'Please save a custom API key before enabling it.',
+      });
+    }
+
+    const nextConfig: AdminAiKeyConfig = {
+      enabled: nextEnabled,
+      customApiKey: nextKey,
+      updatedAt: Date.now(),
+    };
+
+    try {
+      saveAdminAiKeyConfig(nextConfig);
+    } catch {
+      return res.status(500).json({
+        error: 'Unable to save custom API key configuration on the server.',
+      });
+    }
+
+    adminAiKeyConfig = nextConfig;
+    resetGeminiClientCache();
+    quotaBucketCooldownUntil.clear();
+    serverTtsQuotaCooldownUntil = 0;
+
+    return res.json(buildAdminAiKeyStatusPayload());
+  });
+
+  app.delete('/api/admin/ai-key', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const nextConfig: AdminAiKeyConfig = {
+      enabled: false,
+      customApiKey: '',
+      updatedAt: Date.now(),
+    };
+
+    try {
+      saveAdminAiKeyConfig(nextConfig);
+    } catch {
+      return res.status(500).json({
+        error: 'Unable to clear custom API key configuration on the server.',
+      });
+    }
+
+    adminAiKeyConfig = nextConfig;
+    resetGeminiClientCache();
+    quotaBucketCooldownUntil.clear();
+    serverTtsQuotaCooldownUntil = 0;
+
+    return res.json(buildAdminAiKeyStatusPayload());
+  });
+
+  app.post('/api/admin/ai-key/test', async (req, res) => {
+    const authCheck = await verifyAdminBearerToken(req.headers.authorization);
+    if (!authCheck.ok) {
+      return res.status(authCheck.status).json({ error: authCheck.error });
+    }
+
+    const providedKey =
+      typeof req.body?.apiKey === 'string' && req.body.apiKey.trim()
+        ? req.body.apiKey.trim()
+        : '';
+    const keyToTest = providedKey || adminAiKeyConfig.customApiKey;
+
+    if (!keyToTest) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Enter or save a custom API key to test it.',
+      });
+    }
+    if (keyToTest.length < 10 || keyToTest.length > 256 || /\s/.test(keyToTest)) {
+      return res.status(400).json({
+        ok: false,
+        message: 'Please enter a valid API key without spaces (10–256 characters).',
+      });
+    }
+
+    const startedAt = Date.now();
+    try {
+      const testClient = new GoogleGenAI({
+        apiKey: keyToTest,
+        apiVersion: 'v1beta',
+        httpOptions: {
+          headers: {
+            'User-Agent': 'aistudio-build',
+          },
+        },
+      });
+      await testClient.models.generateContent({
+        model: 'gemini-3-flash-preview',
+        contents: 'ok',
+        config: {
+          maxOutputTokens: 2,
+          abortSignal: AbortSignal.timeout(8000),
+        },
+      });
+      return res.json({
+        ok: true,
+        latencyMs: Date.now() - startedAt,
+        message: 'Custom API key verified and ready to use.',
+      });
+    } catch (err: any) {
+      const rawMessage = String(err?.message || err?.error?.message || 'Key test failed.');
+      const cleanMessage = scrubSecretFromMessage(rawMessage, keyToTest).slice(0, 180);
+      const quotaExceeded = isQuotaError(err);
+      return res.status(200).json({
+        ok: false,
+        latencyMs: Date.now() - startedAt,
+        message: quotaExceeded
+          ? 'Key reached quota limit (429 / RESOURCE_EXHAUSTED).'
+          : cleanMessage,
+      });
+    }
   });
 
   // ============================================================================

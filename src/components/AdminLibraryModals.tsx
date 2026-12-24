@@ -20,7 +20,12 @@ import {
   TRANSLATOR_PRIMARY_MODEL,
 } from '../lib/chapterLanguage';
 import { formatUserError } from '../lib/errorMessages';
-import { DifficultyLevel, StudyCourse } from '../types/study';
+import {
+  getFolderRoleMeta,
+  normalizeFolderRole,
+  STUDY_FOLDER_ROLES,
+} from '../lib/folderRoles';
+import { DifficultyLevel, StudyCourse, StudyFolderRole } from '../types/study';
 import { DiagonalCornerBanner } from './DiagonalCornerBanner';
 
 interface CornerBannerPickerProps {
@@ -1065,6 +1070,7 @@ export interface FolderModalState {
   folderId?: string;
   initialName: string;
   initialDescription: string;
+  initialFolderRole?: StudyFolderRole;
   initialBannerText?: string;
   initialBannerColor?: BannerColorKey;
   initialIsReleased?: boolean;
@@ -1084,7 +1090,8 @@ interface FolderEditModalProps {
     parentId?: string | null,
     bannerText?: string,
     bannerColor?: BannerColorKey,
-    isReleased?: boolean
+    isReleased?: boolean,
+    folderRole?: StudyFolderRole
   ) => Promise<void>;
 }
 
@@ -1096,6 +1103,7 @@ export const FolderEditModal: React.FC<FolderEditModalProps> = ({
 }) => {
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
+  const [folderRole, setFolderRole] = useState<StudyFolderRole>('general');
   const [selectedParentId, setSelectedParentId] = useState<string>('');
   const [bannerText, setBannerText] = useState('');
   const [bannerColor, setBannerColor] = useState<BannerColorKey>('rose');
@@ -1107,6 +1115,7 @@ export const FolderEditModal: React.FC<FolderEditModalProps> = ({
     if (!modalState) return;
     setName(modalState.initialName);
     setDescription(modalState.initialDescription);
+    setFolderRole(normalizeFolderRole(modalState.initialFolderRole));
     setSelectedParentId(modalState.parentId || '');
     setBannerText(modalState.initialBannerText || '');
     setBannerColor(normalizeBannerColor(modalState.initialBannerColor));
@@ -1115,6 +1124,8 @@ export const FolderEditModal: React.FC<FolderEditModalProps> = ({
   }, [modalState]);
 
   if (!modalState) return null;
+
+  const selectedRoleMeta = getFolderRoleMeta(folderRole);
 
   // Filter out the folder itself and any descendants if editing to prevent cycles
   const descendantIds = new Set<string>();
@@ -1155,7 +1166,8 @@ export const FolderEditModal: React.FC<FolderEditModalProps> = ({
         parentIdToSave,
         sanitizeBannerText(bannerText),
         bannerColor,
-        isReleased
+        isReleased,
+        folderRole
       );
       onClose();
     } catch (err: any) {
@@ -1219,8 +1231,37 @@ export const FolderEditModal: React.FC<FolderEditModalProps> = ({
               value={name}
               onChange={(e) => setName(e.target.value)}
               className="w-full px-3.5 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-600 focus:bg-white"
-              placeholder="e.g. Organic Chemistry"
+              placeholder={selectedRoleMeta.placeholder}
             />
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">
+            <label className="block text-xs font-semibold text-slate-800">
+              Folder Represents
+            </label>
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+              {STUDY_FOLDER_ROLES.map((opt) => {
+                const selected = folderRole === opt.id;
+                return (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    disabled={saving}
+                    onClick={() => setFolderRole(opt.id)}
+                    className={`px-2.5 py-2 rounded-xl border text-xs font-semibold transition-all cursor-pointer text-left ${
+                      selected
+                        ? 'border-emerald-600 bg-emerald-50 text-emerald-900 ring-1 ring-emerald-500/20'
+                        : 'border-slate-200 bg-white text-slate-600 hover:bg-slate-100'
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                );
+              })}
+            </div>
+            <p className="text-[11px] text-slate-500">
+              {selectedRoleMeta.description} — helps Alpinova detect the grade, subject, academic year, and exam board automatically.
+            </p>
           </div>
 
           <div className="p-3.5 rounded-xl bg-slate-50 border border-slate-200 space-y-2">

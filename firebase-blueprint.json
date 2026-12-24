@@ -347,6 +347,11 @@
           "type": "string",
           "maxLength": 300
         },
+        "folderRole": {
+          "type": "string",
+          "enum": ["general", "subject", "class", "academic_year", "board"],
+          "description": "Academic classification assigned by admin: general folder, subject, class/grade, academic year, or examination board."
+        },
         "parentId": {
           "type": "string",
           "maxLength": 128,
@@ -521,6 +526,104 @@
         "completedLessonIds",
         "practiceQuizBestScore",
         "earnedXp",
+        "updatedAt"
+      ]
+    },
+    "CourseDiagnostic": {
+      "title": "CourseDiagnostic",
+      "description": "Per-student quiz accuracy, diagnostic check-up stats, and topic-level strengths/weaknesses for a shared course.",
+      "type": "object",
+      "properties": {
+        "courseId": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "uid": {
+          "type": "string",
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "subject": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "correctCount": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "totalQuestions": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 1000000
+        },
+        "lastScorePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "diagnosticBestPercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "diagnosticAttempts": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100000
+        },
+        "weakTopics": {
+          "type": "array",
+          "description": "Bounded list of up to 12 weak topic labels identified within the chapter."
+        },
+        "topicStats": {
+          "type": "array",
+          "description": "Bounded list of up to 20 per-topic accuracy objects ({ topic, correct, total })."
+        },
+        "lastAttemptAtMs": {
+          "type": "number"
+        },
+        "firstQuizScorePercent": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 100
+        },
+        "firstQuizAtMs": {
+          "type": "number"
+        },
+        "seenQuestionTimestamps": {
+          "type": "object",
+          "description": "Bounded map (max 100 entries) tracking questionKey to last answered timestamp (ms) for 7-day rolling cooldown."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "courseId",
+        "uid",
+        "subject",
+        "attempts",
+        "correctCount",
+        "totalQuestions",
+        "lastScorePercent",
+        "diagnosticBestPercent",
+        "diagnosticAttempts",
+        "weakTopics",
+        "topicStats",
+        "lastAttemptAtMs",
         "updatedAt"
       ]
     },
@@ -1356,6 +1459,10 @@
     "/users/{userId}/courseProgress/{courseId}": {
       "schema": { "$ref": "#/entities/CourseProgress" },
       "description": "Private per-student lesson completion, quiz score, and XP for shared courses."
+    },
+    "/users/{userId}/courseDiagnostics/{courseId}": {
+      "schema": { "$ref": "#/entities/CourseDiagnostic" },
+      "description": "Private per-student diagnostic quiz results, topic accuracy, and weak topics for strengths and weaknesses tracking."
     },
     "/users/{userId}/courses/{courseId}": {
       "schema": { "$ref": "#/entities/StudyCourse" },

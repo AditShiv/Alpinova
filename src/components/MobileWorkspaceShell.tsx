@@ -38,7 +38,8 @@ export type MobileNavTabId =
   | 'mountain-climb'
   | 'leaderboard'
   | 'shop'
-  | 'settings';
+  | 'settings'
+  | 'strengths';
 
 export interface WorkspaceNavItem {
   id: MobileNavTabId;

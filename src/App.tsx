@@ -4,6 +4,8 @@ import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   Activity,
   AlertCircle,
+  AlertTriangle,
+  ArrowRight,
   BookOpen,
   Calendar,
   CheckCircle2,
@@ -27,6 +29,7 @@ import {
   Settings,
   ShoppingBag,
   Snowflake,
+  Target,
   Trash2,
   Trophy,
   UploadCloud,
@@ -101,6 +104,7 @@ import { StreakFlameIcon } from './components/StreakFlameIcon';
 import { SummitAnnouncementPopup } from './components/SummitAnnouncementPopup';
 import { TeacherHostView } from './components/TeacherHostView';
 import { StandaloneQuizJoinView } from './components/StandaloneQuizJoinView';
+import { StrengthsWeaknessesView } from './components/StrengthsWeaknessesView';
 import { VictoryCelebrationOverlay } from './components/VictoryCelebrationOverlay';
 import {
   AdminLibraryViewMode,
@@ -170,8 +174,17 @@ import {
   applyPendingOverlayToProgressMap,
   registerSyncLifecycleFlush,
 } from './lib/syncQueue';
+import { initFirebaseUsageReporter } from './lib/quotaTracker';
+import { resolveCourseAcademicContext } from './lib/folderRoles';
+import {
+  computeStrengthsReport,
+  DiagnosticQuizResultEntry,
+  getTopThreeSummary,
+  resolveCoursesForStudentGrade,
+} from './lib/strengthsEngine';
 import { stopOllieSpeech } from './lib/tts';
 import { useDeviceDisplayMode } from './lib/deviceMode';
+import { isLowPerfModeActive } from './lib/performanceMode';
 import { useTvMode } from './lib/tvMode';
 import { useTvRemoteController } from './lib/tvRemoteNavigation';
 import { useUiTheme } from './lib/uiTheme';
@@ -218,11 +231,14 @@ import {
   fetchUserProfileOnce,
   flushPendingSyncToFirestore,
   getSummitAchievementById,
+  loadCourseDiagnosticsSnapshot,
   loadProfileSnapshotLocally,
   migrateAdminLegacyCourses,
   moveCourseToFolder,
   moveOrNestFolder,
   recordChristmasActiveLearningSeconds,
+  recordCourseQuizDiagnostic,
+  recordDiagnosticQuizBatch,
   recordPracticeQuizScore,
   renameOrEditSharedFolder,
   reorderCourses,
@@ -240,9 +256,12 @@ import {
   subscribeAdminContentReportsDelta,
   subscribeAdminRequestsDelta,
   subscribeReleasedCourses,
+  subscribeReleasedCoursesDelta,
   subscribeReleasedFolders,
+  subscribeReleasedFoldersDelta,
   subscribeSharedCoursesDelta,
   subscribeSharedFoldersDelta,
+  syncCourseDiagnostics,
   syncUserFlashcardsWithCourseDrafts,
   syncUserLeagueProgression,
   updateAcademicProfile,
@@ -255,15 +274,18 @@ import {
   AiContentTarget,
   ChapterRequest,
   ContentReport,
+  CourseDiagnostic,
   CourseProgress,
   CustomChapterQuiz,
   DifficultyLevel,
   Flashcard,
   GeneratedStudyPayload,
   LeaderboardEntry,
+  QuestionAnswerEvent,
   SharedChapterQuiz,
   StudyCourse,
   StudyFolder,
+  StudyFolderRole,
   SummitAchievement,
   UserProfile,
 } from './types/study';
@@ -277,7 +299,8 @@ type WorkspaceTab =
   | 'mountain-climb'
   | 'leaderboard'
   | 'shop'
-  | 'settings';
+  | 'settings'
+  | 'strengths';
 
 function isDeviceLoginAltPath(pathname: string): boolean {
   return pathname.replace(/\/+$/, '') === '/device-login-alt';
@@ -298,6 +321,35 @@ export function isQuizJoinPath(pathname: string, hash = ''): boolean {
     h === '#quiz/join' ||
     h.startsWith('#quiz/join/')
   );
+}
+
+/**
+ * Defers offline chapter-model indexing off the startup critical path.
+ * Skips background training entirely in Lite Performance (low-RAM/low-GPU) mode
+ * so devices render chapters immediately with minimal memory footprint.
+ */
+function scheduleDeferredChapterTraining(courses: StudyCourse[]): void {
+  if (!courses || courses.length === 0) return;
+  if (isLowPerfModeActive()) return;
+  let index = 0;
+  const runNext = () => {
+    if (index >= courses.length || isLowPerfModeActive()) return;
+    const course = courses[index++];
+    try {
+      trainChapterModel(course);
+    } catch {
+      // Non-fatal; offline model trains on demand if needed
+    }
+    if (index < courses.length) {
+      const ric = (window as unknown as { requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number }).requestIdleCallback;
+      if (typeof ric === 'function') {
+        ric(runNext, { timeout: 1500 });
+      } else {
+        window.setTimeout(runNext, 250);
+      }
+    }
+  };
+  window.setTimeout(runNext, 1200);
 }
 
 export function extractQuizJoinCodeFromUrl(
@@ -455,6 +507,8 @@ function WorkspaceApp({
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [activeCallCourse, setActiveCallCourse] = useState<StudyCourse | null>(null);
   const [sharedCourses, setSharedCourses] = useState<StudyCourse[]>([]);
+  const [coursesLoading, setCoursesLoading] = useState<boolean>(false);
+  const [coursesLoadError, setCoursesLoadError] = useState<string | null>(null);
   const [sharedFolders, setSharedFolders] = useState<StudyFolder[]>([]);
   const [progressMap, setProgressMap] = useState<Record<string, CourseProgress>>({});
   const [flashcards, setFlashcards] = useState<Flashcard[]>([]);
@@ -488,6 +542,8 @@ function WorkspaceApp({
   const [adminQuotaModalOpen, setAdminQuotaModalOpen] = useState(false);
   const [chapterRequests, setChapterRequests] = useState<ChapterRequest[]>([]);
   const [contentReports, setContentReports] = useState<ContentReport[]>([]);
+  const [courseDiagnostics, setCourseDiagnostics] = useState<Record<string, CourseDiagnostic>>({});
+  const [isSyncingDiagnostics, setIsSyncingDiagnostics] = useState(false);
   const [reportAiTarget, setReportAiTarget] = useState<AiContentTarget | null>(null);
   const [editAiTargetState, setEditAiTargetState] = useState<{
     target: AiContentTarget;
@@ -1077,7 +1133,7 @@ function WorkspaceApp({
           if (!isActive() || deltas.length === 0) return;
           setFromCache(cached);
           if (role !== 'teacher') {
-            deltas.forEach((course) => trainChapterModel(course));
+            scheduleDeferredChapterTraining(deltas);
           }
           setSharedCourses((prev) => {
             const merged = mergeDeltaDocsById(prev, deltas).sort(
@@ -1091,20 +1147,55 @@ function WorkspaceApp({
             );
             return merged;
           });
+          setCoursesLoadError(null);
           setLastLibrarySyncAt(Date.now());
         });
+      } else if (cursors.coursesMs > 0) {
+        const courseSince = cursors.coursesMs;
+        coursesCursorMsRef.current = courseSince;
+        courseDeltaUnsubRef.current = subscribeReleasedCoursesDelta(
+          courseSince,
+          (deltas, cached) => {
+            if (!isActive() || deltas.length === 0) return;
+            setFromCache(cached);
+            if (role !== 'teacher') {
+              scheduleDeferredChapterTraining(deltas);
+            }
+            setSharedCourses((prev) => {
+              const merged = mergeDeltaDocsById(prev, deltas).sort(
+                (a, b) => extractAnyTimestampMs(b.createdAt) - extractAnyTimestampMs(a.createdAt)
+              );
+              const nextMax = Math.max(coursesCursorMsRef.current, getMaxUpdatedAtMs(merged));
+              coursesCursorMsRef.current = nextMax;
+              void saveSnapshot(SNAPSHOT_KEYS.sharedCourses, merged, nextMax);
+              setSelectedCourseId((curr) =>
+                curr && merged.some((c) => c.id === curr) ? curr : merged[0]?.id || null
+              );
+              return merged;
+            });
+            setCoursesLoading(false);
+            setCoursesLoadError(null);
+            setLastLibrarySyncAt(Date.now());
+          },
+          () => {
+            courseDeltaUnsubRef.current?.();
+            courseDeltaUnsubRef.current = null;
+          }
+        );
       } else {
         courseDeltaUnsubRef.current = subscribeReleasedCourses((items, cached) => {
           if (!isActive()) return;
           setFromCache(cached);
           if (cached && items.length === 0) return;
           if (role !== 'teacher') {
-            items.forEach((course) => trainChapterModel(course));
+            scheduleDeferredChapterTraining(items);
           }
           const nextMax = getMaxUpdatedAtMs(items);
           coursesCursorMsRef.current = nextMax;
           void saveSnapshot(SNAPSHOT_KEYS.sharedCourses, items, nextMax);
           setSharedCourses(items);
+          setCoursesLoading(false);
+          setCoursesLoadError(null);
           setSelectedCourseId((curr) =>
             curr && items.some((c) => c.id === curr) ? curr : items[0]?.id || null
           );
@@ -1134,6 +1225,30 @@ function WorkspaceApp({
           });
           setLastLibrarySyncAt(Date.now());
         });
+      } else if (cursors.foldersMs > 0) {
+        const folderSince = cursors.foldersMs;
+        foldersCursorMsRef.current = folderSince;
+        folderDeltaUnsubRef.current = subscribeReleasedFoldersDelta(
+          folderSince,
+          (deltas, cached) => {
+            if (!isActive() || deltas.length === 0) return;
+            setFromCache(cached);
+            setSharedFolders((prev) => {
+              const merged = mergeDeltaDocsById(prev, deltas).sort((a, b) =>
+                a.name.localeCompare(b.name)
+              );
+              const nextMax = Math.max(foldersCursorMsRef.current, getMaxUpdatedAtMs(merged));
+              foldersCursorMsRef.current = nextMax;
+              void saveSnapshot(SNAPSHOT_KEYS.sharedFolders, merged, nextMax);
+              return merged;
+            });
+            setLastLibrarySyncAt(Date.now());
+          },
+          () => {
+            folderDeltaUnsubRef.current?.();
+            folderDeltaUnsubRef.current = null;
+          }
+        );
       } else {
         folderDeltaUnsubRef.current = subscribeReleasedFolders((items, cached) => {
           if (!isActive()) return;
@@ -1187,6 +1302,53 @@ function WorkspaceApp({
     []
   );
 
+  const handleRetryLoadChapters = useCallback(async () => {
+    const currentAuthUser = authUserRef.current;
+    if (!currentAuthUser) return;
+    const adminAccount = isAdminUser(currentAuthUser);
+    setCoursesLoading(true);
+    setCoursesLoadError(null);
+    try {
+      const [coursesRes, foldersRes] = await Promise.all([
+        fetchSharedCoursesOnce(adminAccount),
+        fetchSharedFoldersOnce(adminAccount).catch(() => null),
+      ]);
+      setSharedCourses(coursesRes.items);
+      coursesCursorMsRef.current = coursesRes.maxUpdatedAtMs || Date.now() - 120_000;
+      setSelectedCourseId((curr) =>
+        curr && coursesRes.items.some((c) => c.id === curr) ? curr : coursesRes.items[0]?.id || null
+      );
+      if (roleRef.current !== 'teacher') {
+        scheduleDeferredChapterTraining(coursesRes.items);
+      }
+      if (foldersRes) {
+        setSharedFolders(foldersRes.items);
+        foldersCursorMsRef.current = foldersRes.maxUpdatedAtMs || Date.now() - 120_000;
+      }
+      setLastLibrarySyncAt(Date.now());
+      attachDeltaListeners(
+        currentAuthUser,
+        roleRef.current,
+        {
+          foldersMs: foldersCursorMsRef.current,
+          coursesMs: coursesCursorMsRef.current,
+          adminReqMs: adminReqCursorMsRef.current,
+          adminReportsMs: adminReportsCursorMsRef.current,
+        },
+        () => Boolean(authUserRef.current?.uid === currentAuthUser.uid)
+      );
+    } catch (err) {
+      setCoursesLoadError(
+        formatUserError(
+          err,
+          'Could not load study chapters on this device right now. Check your connection and try again.'
+        )
+      );
+    } finally {
+      setCoursesLoading(false);
+    }
+  }, [attachDeltaListeners]);
+
   useEffect(() => {
     const uid = authUser?.uid;
     const currentAuthUser = authUserRef.current;
@@ -1204,6 +1366,8 @@ function WorkspaceApp({
       setProfileServerReadyUid(null);
       setProfile(null);
       setSharedCourses([]);
+      setCoursesLoading(false);
+      setCoursesLoadError(null);
       setSharedFolders([]);
       setProgressMap({});
       setFlashcards([]);
@@ -1230,6 +1394,8 @@ function WorkspaceApp({
     }
 
     setProfileServerReadyUid(null);
+    setCoursesLoading(true);
+    setCoursesLoadError(null);
 
     try {
       const rawSeen = window.localStorage.getItem(`summitpath_seen_summits_${uid}`);
@@ -1246,9 +1412,12 @@ function WorkspaceApp({
     let active = true;
     const isAdminAccount = isAdminUser(currentAuthUser);
 
-    // Register 5-minute debounced flush + pause/close/online flush
+    // Register 4-second debounced flush + pause/close/online flush
     const unsubLifecycleFlush = registerSyncLifecycleFlush(uid, () =>
       flushPendingSyncToFirestore(uid)
+    );
+    const unsubQuotaReporter = initFirebaseUsageReporter(() =>
+      currentAuthUser.getIdToken().catch(() => null)
     );
 
     // Subscribe to optimistic local store updates (instant UI without Firestore listeners)
@@ -1506,13 +1675,15 @@ function WorkspaceApp({
 
       if (initialHydratedCourses.length > 0) {
         setSharedCourses(initialHydratedCourses);
+        setCoursesLoading(false);
+        setCoursesLoadError(null);
         setSelectedCourseId((curr) =>
           curr && initialHydratedCourses.some((c) => c.id === curr)
             ? curr
             : initialHydratedCourses[0]?.id || null
         );
         if (hydratedProfile?.role !== 'teacher') {
-          initialHydratedCourses.forEach((c) => trainChapterModel(c));
+          scheduleDeferredChapterTraining(initialHydratedCourses);
         }
         setLastLibrarySyncAt(coursesSnap?.syncedAtMs || null);
       }
@@ -1552,10 +1723,8 @@ function WorkspaceApp({
         setContentReports(reportsSnap.data);
       }
 
-      // 2. Verify/sync user profile if first sign-in, missing IDB snapshot, or stale (>5m)
       let verifiedRole: AccountRole = hydratedProfile?.role === 'teacher' ? 'teacher' : 'student';
       const now = Date.now();
-      const PROFILE_TTL_MS = 5 * 60 * 1000;
 
       if (requestedRole || !profileSnap?.data) {
         try {
@@ -1616,13 +1785,10 @@ function WorkspaceApp({
           );
         }
       } else {
-        const isCrossDaySnap =
-          getLocalDateKey(new Date(profileSnap.syncedAtMs || 0)) !== getLocalDateKey();
-        if (
-          (now - profileSnap.syncedAtMs > PROFILE_TTL_MS || isCrossDaySnap) &&
-          navigator.onLine !== false
-        ) {
-          void fetchUserProfileOnce(uid)
+        if (navigator.onLine !== false) {
+          void flushPendingSyncToFirestore(uid)
+            .catch(() => {})
+            .then(() => fetchUserProfileOnce(uid))
             .then((fresh) => {
               if (!active || !fresh) return;
               const overlaid = applyPendingOverlayToProfile(uid, fresh) || fresh;
@@ -1653,29 +1819,59 @@ function WorkspaceApp({
       let latestAdminFolders: StudyFolder[] = initialHydratedFolders;
       let latestAdminCourses: StudyCourse[] = initialHydratedCourses;
 
+      // Always re-fetch if we ended up with zero hydrated chapters so an old empty snapshot can never strand a device.
       const needsInitialCoursesFetch =
         !coursesSnap ||
         coursesSnap.syncedAtMs === 0 ||
-        (!isAdminAccount && coursesSnap.data.length > 0 && initialHydratedCourses.length === 0);
+        initialHydratedCourses.length === 0;
 
       if (needsInitialCoursesFetch) {
-        backgroundTasks.push(
-          fetchSharedCoursesOnce(isAdminAccount)
-            .then((res) => {
-              if (!active) return;
-              latestAdminCourses = res.items;
-              coursesCursorMs = res.maxUpdatedAtMs || Date.now() - 120_000;
-              setSharedCourses(res.items);
-              if (verifiedRole !== 'teacher') {
-                res.items.forEach((c) => trainChapterModel(c));
-              }
-              setSelectedCourseId((curr) =>
-                curr && res.items.some((c) => c.id === curr) ? curr : res.items[0]?.id || null
-              );
-              setLastLibrarySyncAt(Date.now());
-            })
-            .catch(() => {})
-        );
+        if (initialHydratedCourses.length === 0) {
+          setCoursesLoading(true);
+        }
+        let fetchedCoursesOk = false;
+        let lastCoursesErr: unknown = null;
+        const retryDelaysMs = navigator.onLine === false ? [0] : [0, 900, 2200];
+
+        // Prioritize chapters before secondary background fetches on slow/low-RAM devices.
+        for (let attempt = 0; attempt < retryDelaysMs.length && active; attempt += 1) {
+          if (retryDelaysMs[attempt] > 0) {
+            await new Promise((resolve) => window.setTimeout(resolve, retryDelaysMs[attempt]));
+            if (!active) return;
+          }
+          try {
+            const res = await fetchSharedCoursesOnce(isAdminAccount);
+            if (!active) return;
+            latestAdminCourses = res.items;
+            coursesCursorMs = res.maxUpdatedAtMs || Date.now() - 120_000;
+            setSharedCourses(res.items);
+            setCoursesLoadError(null);
+            if (verifiedRole !== 'teacher') {
+              scheduleDeferredChapterTraining(res.items);
+            }
+            setSelectedCourseId((curr) =>
+              curr && res.items.some((c) => c.id === curr) ? curr : res.items[0]?.id || null
+            );
+            setLastLibrarySyncAt(Date.now());
+            fetchedCoursesOk = true;
+            break;
+          } catch (err) {
+            lastCoursesErr = err;
+          }
+        }
+
+        if (!active) return;
+        setCoursesLoading(false);
+        if (!fetchedCoursesOk && initialHydratedCourses.length === 0) {
+          setCoursesLoadError(
+            formatUserError(
+              lastCoursesErr,
+              'Could not load study chapters on this device right now. Check your connection and tap Retry.'
+            )
+          );
+        }
+      } else {
+        setCoursesLoading(false);
       }
 
       if (!sharedQuizzesSnap || now - sharedQuizzesSnap.syncedAtMs > SHARED_QUIZZES_TTL_MS) {
@@ -1703,9 +1899,7 @@ function WorkspaceApp({
         }
 
         const needsInitialFoldersFetch =
-          !foldersSnap ||
-          foldersSnap.syncedAtMs === 0 ||
-          (!isAdminAccount && foldersSnap.data.length > 0 && initialHydratedFolders.length === 0);
+          !foldersSnap || foldersSnap.syncedAtMs === 0;
 
         if (needsInitialFoldersFetch) {
           backgroundTasks.push(
@@ -1870,6 +2064,7 @@ function WorkspaceApp({
     return () => {
       active = false;
       unsubLifecycleFlush();
+      unsubQuotaReporter();
       window.removeEventListener(STORE_EVENT_NAME, handleStoreEvent);
       folderDeltaUnsubRef.current?.();
       folderDeltaUnsubRef.current = null;
@@ -1881,6 +2076,49 @@ function WorkspaceApp({
       adminReportsDeltaUnsubRef.current = null;
     };
   }, [authUser?.uid, attachDeltaListeners, sharedSummitId]);
+
+  // Keep Trail Coins, XP, streak, and cosmetics synced across devices when returning to the app
+  useEffect(() => {
+    const uid = authUser?.uid;
+    if (!uid) return;
+    let active = true;
+    let lastSyncAt = Date.now();
+    const MIN_REFRESH_INTERVAL_MS = 2 * 60 * 1000;
+
+    const refreshProfileAcrossDevices = (force = false) => {
+      if (!active || typeof navigator !== 'undefined' && navigator.onLine === false) return;
+      const now = Date.now();
+      if (!force && now - lastSyncAt < MIN_REFRESH_INTERVAL_MS) return;
+      lastSyncAt = now;
+      void flushPendingSyncToFirestore(uid)
+        .catch(() => {})
+        .then(() => fetchUserProfileOnce(uid))
+        .then((fresh) => {
+          if (!active || !fresh) return;
+          const overlaid = applyPendingOverlayToProfile(uid, fresh) || fresh;
+          setProfile(overlaid);
+        })
+        .catch(() => {});
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        refreshProfileAcrossDevices(false);
+      }
+    };
+    const onFocus = () => refreshProfileAcrossDevices(false);
+    const onOnline = () => refreshProfileAcrossDevices(true);
+
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('online', onOnline);
+    return () => {
+      active = false;
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [authUser?.uid]);
 
   // Lazily refresh leaderboard when opening the Leaderboard tab only if stale (> 5 min)
   useEffect(() => {
@@ -1900,6 +2138,41 @@ function WorkspaceApp({
           .catch(() => {});
       }
     });
+    return () => {
+      active = false;
+    };
+  }, [activeTab, authUser?.uid]);
+
+  // Hydrate Strengths & Weaknesses diagnostics from IndexedDB immediately on sign-in
+  useEffect(() => {
+    if (!authUser?.uid) {
+      setCourseDiagnostics({});
+      return;
+    }
+    let active = true;
+    void loadCourseDiagnosticsSnapshot(authUser.uid)
+      .then((map) => {
+        if (active) setCourseDiagnostics(map);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [authUser?.uid]);
+
+  // Lazily sync diagnostics from Firestore only when opening the Strengths & Weaknesses page
+  useEffect(() => {
+    if (activeTab !== 'strengths' || !authUser?.uid) return;
+    let active = true;
+    setIsSyncingDiagnostics(true);
+    void syncCourseDiagnostics(authUser.uid, false)
+      .then((map) => {
+        if (active) setCourseDiagnostics(map);
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setIsSyncingDiagnostics(false);
+      });
     return () => {
       active = false;
     };
@@ -2816,7 +3089,8 @@ function WorkspaceApp({
     parentId?: string | null,
     bannerText?: string,
     bannerColor?: BannerColorKey,
-    isReleased = true
+    isReleased = true,
+    folderRole?: StudyFolderRole
   ) {
     if (!authUser || !isAdmin) {
       throw new Error('Curator permission is required to manage folders.');
@@ -2832,7 +3106,8 @@ function WorkspaceApp({
         undefined,
         bannerText,
         bannerColor,
-        isReleased
+        isReleased,
+        folderRole
       );
     } else {
       const coursesInFolder = courses.filter(
@@ -2852,7 +3127,8 @@ function WorkspaceApp({
         resolvedParentId,
         bannerText,
         bannerColor,
-        isReleased
+        isReleased,
+        folderRole
       );
       if (openedSubjectKey === state.initialName.trim().toLowerCase()) {
         setOpenedSubjectKey(name.trim().toLowerCase());
@@ -2922,7 +3198,11 @@ function WorkspaceApp({
     );
   }
 
-  async function handleSaveQuizScore(scorePercent: number, coinsDelta = 0) {
+  async function handleSaveQuizScore(
+    scorePercent: number,
+    coinsDelta = 0,
+    answerEvents?: QuestionAnswerEvent[]
+  ) {
     if (!authUser || !selectedCourse) return 0;
     if (Math.round(scorePercent) >= 100) {
       triggerVictoryCelebration({
@@ -2931,6 +3211,19 @@ function WorkspaceApp({
         subtitle: `${selectedCourse.title} mastered cleanly.`,
       });
     }
+    const ctx = resolveCourseAcademicContext(selectedCourse, visibleFolders);
+    void recordCourseQuizDiagnostic(
+      authUser.uid,
+      {
+        courseId: selectedCourse.id,
+        subject: ctx.subject || selectedCourse.subject || 'General',
+        scorePercent,
+        answerEvents,
+      },
+      courseDiagnostics
+    )
+      .then((nextMap) => setCourseDiagnostics(nextMap))
+      .catch(() => {});
     return recordPracticeQuizScore(
       authUser.uid,
       effectiveProfile,
@@ -2938,6 +3231,27 @@ function WorkspaceApp({
       scorePercent,
       coinsDelta
     );
+  }
+
+  async function handleSaveDiagnosticResults(entries: DiagnosticQuizResultEntry[]) {
+    if (!authUser || entries.length === 0) return;
+    const nextMap = await recordDiagnosticQuizBatch(
+      authUser.uid,
+      entries,
+      courseDiagnostics
+    );
+    setCourseDiagnostics(nextMap);
+  }
+
+  async function handleRefreshDiagnostics() {
+    if (!authUser || isSyncingDiagnostics) return;
+    setIsSyncingDiagnostics(true);
+    try {
+      const nextMap = await syncCourseDiagnostics(authUser.uid, true);
+      setCourseDiagnostics(nextMap);
+    } finally {
+      setIsSyncingDiagnostics(false);
+    }
   }
 
   async function handleReviewCard(card: Flashcard, rating: ReviewRating, coinsDelta = 0) {
@@ -3366,6 +3680,7 @@ function WorkspaceApp({
                             mode: 'create',
                             initialName: '',
                             initialDescription: '',
+                            initialFolderRole: 'general',
                             courseCount: 0,
                           })
                         }
@@ -3511,43 +3826,174 @@ function WorkspaceApp({
             </div>
             )}
 
+            {/* Your Strengths and Weaknesses entry section (opens dedicated page hidden from top nav) */}
+            {courses.length > 0 && (() => {
+              const gradeMatch = resolveCoursesForStudentGrade(
+                courses,
+                visibleFolders,
+                effectiveProfile.studentClass,
+                effectiveProfile.studentBoard,
+                false
+              );
+              const previewCourses =
+                gradeMatch.matchedCourses.length > 0 ? gradeMatch.matchedCourses : courses;
+              const preview = computeStrengthsReport(
+                previewCourses,
+                visibleFolders,
+                activeFlashcards,
+                courseDiagnostics
+              );
+              const { strongest, needsPractice, weakest } = getTopThreeSummary(
+                preview.subjects
+              );
+              const topThree = [
+                {
+                  label: 'Strongest',
+                  item: strongest,
+                  icon: <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />,
+                  boxClass: 'bg-emerald-50/70 border-emerald-200/80',
+                  labelClass: 'text-emerald-700',
+                },
+                {
+                  label: 'Needs Practice',
+                  item: needsPractice,
+                  icon: <Target className="w-4 h-4 text-amber-600 shrink-0" />,
+                  boxClass: 'bg-amber-50/70 border-amber-200/80',
+                  labelClass: 'text-amber-700',
+                },
+                {
+                  label: 'Weakest',
+                  item: weakest,
+                  icon: <AlertTriangle className="w-4 h-4 text-rose-600 shrink-0" />,
+                  boxClass: 'bg-rose-50/70 border-rose-200/80',
+                  labelClass: 'text-rose-700',
+                },
+              ];
+              return (
+                <section
+                  className={
+                    isNewUi
+                      ? 'bg-white/95 border border-stone-200/90 rounded-3xl p-5 sm:p-6 shadow-xs space-y-4'
+                      : 'bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 space-y-4'
+                  }
+                >
+                  <h2 className="font-display text-lg sm:text-xl font-bold text-slate-900">
+                    Your Strengths and Weaknesses
+                  </h2>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    {topThree.map(({ label, item, icon, boxClass, labelClass }) => (
+                      <div
+                        key={label}
+                        className={`rounded-xl border px-4 py-3 flex items-start gap-2.5 min-w-0 ${boxClass}`}
+                      >
+                        <div className="mt-0.5">{icon}</div>
+                        <div className="min-w-0">
+                          <div className={`text-xs font-semibold ${labelClass}`}>
+                            {label}
+                          </div>
+                          <div className="text-sm font-bold text-slate-900 truncate tabular-nums">
+                            {item ? `${item.subjectName} (${item.masteryScore}%)` : '—'}
+                          </div>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('strengths')}
+                      className="inline-flex items-center gap-2 min-h-[44px] px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 hover:bg-emerald-700 rounded-xl transition-colors cursor-pointer whitespace-nowrap shrink-0"
+                    >
+                      <span>Open Strengths &amp; Quizzes</span>
+                      <ArrowRight className="w-4 h-4" />
+                    </button>
+                    {!effectiveProfile.studentClass && !isAdmin && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setIsMandatoryAcademicPrompt(false);
+                          setAcademicModalOpen(true);
+                        }}
+                        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 py-2 text-xs font-semibold text-slate-700 bg-slate-100 hover:bg-slate-200 rounded-xl transition-colors cursor-pointer whitespace-nowrap"
+                      >
+                        <GraduationCap className="w-4 h-4 text-emerald-700" />
+                        <span>Set Grade</span>
+                      </button>
+                    )}
+                  </div>
+                </section>
+              );
+            })()}
+
             {courses.length === 0 && subjectFolders.length === 0 ? (
-              <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center">
-                <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-3" />
-                <h2 className="font-display text-xl font-bold text-slate-900">
-                  {isAdmin ? 'No chapters published yet' : 'No study chapters available yet'}
-                </h2>
-                <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
-                  {isAdmin
-                    ? 'Upload a PDF textbook chapter or paste study notes to publish the first study package and gamified climb.'
-                    : 'Chapters will appear here as soon as they are published. Want a specific chapter? Submit a request with an optional PDF!'}
-                </p>
-                {isAdmin ? (
+              coursesLoading ? (
+                <div className="bg-white border border-slate-200 rounded-2xl p-10 text-center">
+                  <Loader2 className="w-8 h-8 text-emerald-600 animate-spin mx-auto mb-3" />
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    Loading study chapters...
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
+                    Fetching the library carefully for your device. This may take a few seconds on slower connections.
+                  </p>
+                </div>
+              ) : coursesLoadError ? (
+                <div className="bg-white border border-amber-200 rounded-2xl p-10 text-center">
+                  <AlertCircle className="w-9 h-9 text-amber-600 mx-auto mb-3" />
+                  <h2 className="font-display text-lg font-bold text-slate-900">
+                    Couldn&apos;t load chapters yet
+                  </h2>
+                  <p className="text-sm text-slate-600 mt-1.5 max-w-md mx-auto">
+                    {coursesLoadError}
+                  </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setUploadPrefilledSubject('');
-                      setUploadPrefilledFile(null);
-                      setFulfillingRequestId(null);
-                      setUploadModalOpen(true);
-                      setUploadMinimized(false);
-                    }}
-                    className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
-                  >
-                    <Plus className="w-4 h-4" />
-                    Create First Chapter
-                  </button>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={() => setRequestModalOpen(true)}
+                    onClick={() => void handleRetryLoadChapters()}
                     className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer"
                   >
-                    <Send className="w-4 h-4" />
-                    Request a Chapter
+                    <Loader2 className={`w-4 h-4 ${coursesLoading ? 'animate-spin' : 'hidden'}`} />
+                    Retry Loading Chapters
                   </button>
-                )}
-              </div>
+                </div>
+              ) : (
+                <div className="bg-white border border-dashed border-slate-300 rounded-2xl p-12 text-center">
+                  <BookOpen className="w-10 h-10 text-slate-300 mx-auto mb-3" />
+                  <h2 className="font-display text-xl font-bold text-slate-900">
+                    {isAdmin ? 'No chapters published yet' : 'No study chapters available yet'}
+                  </h2>
+                  <p className="text-sm text-slate-500 mt-1.5 max-w-md mx-auto">
+                    {isAdmin
+                      ? 'Upload a PDF textbook chapter or paste study notes to publish the first study package and gamified climb.'
+                      : 'Chapters will appear here as soon as they are published. Want a specific chapter? Submit a request with an optional PDF!'}
+                  </p>
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUploadPrefilledSubject('');
+                        setUploadPrefilledFile(null);
+                        setFulfillingRequestId(null);
+                        setUploadModalOpen(true);
+                        setUploadMinimized(false);
+                      }}
+                      className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-slate-900 rounded-xl hover:bg-slate-800 transition-colors cursor-pointer"
+                    >
+                      <Plus className="w-4 h-4" />
+                      Create First Chapter
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setRequestModalOpen(true)}
+                      className="mt-5 inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold text-white bg-emerald-600 rounded-xl hover:bg-emerald-700 transition-colors cursor-pointer"
+                    >
+                      <Send className="w-4 h-4" />
+                      Request a Chapter
+                    </button>
+                  )}
+                </div>
+              )
             ) : resolvedUi === 'pc' && isAdmin && adminExplorerMode === 'explorer' ? (
               <WindowsExplorerLibrary
                 folders={visibleFolders}
@@ -3598,6 +4044,7 @@ function WorkspaceApp({
                     folderId: folder.id,
                     initialName: folder.name,
                     initialDescription: folder.description || '',
+                    initialFolderRole: folder.folderRole || 'general',
                     initialBannerText: folder.bannerText || '',
                     initialBannerColor: folder.bannerColor || 'rose',
                     initialIsReleased: folder.isReleased !== false,
@@ -3697,6 +4144,7 @@ function WorkspaceApp({
                     folderId: folder.id,
                     initialName: folder.name,
                     initialDescription: folder.description || '',
+                    initialFolderRole: folder.folderRole || 'general',
                     initialBannerText: folder.bannerText || '',
                     initialBannerColor: folder.bannerColor || 'rose',
                     initialIsReleased: folder.isReleased !== false,
@@ -3936,6 +4384,34 @@ function WorkspaceApp({
             onOpenAdminQuotas={isAdmin ? () => setAdminQuotaModalOpen(true) : undefined}
             onProfileRestored={(restored) => setProfile(restored)}
             onSignOut={handleSignOut}
+          />
+        )}
+
+        {activeTab === 'strengths' && authUser && (
+          <StrengthsWeaknessesView
+            profile={effectiveProfile}
+            courses={courses}
+            folders={visibleFolders}
+            flashcards={activeFlashcards}
+            diagnosticsMap={courseDiagnostics}
+            isAdmin={isAdmin}
+            isNewUi={isNewUi}
+            isSyncingDiagnostics={isSyncingDiagnostics}
+            onRefreshDiagnostics={handleRefreshDiagnostics}
+            onSaveDiagnosticResults={handleSaveDiagnosticResults}
+            onBackToLibrary={() => setActiveTab('library')}
+            onOpenAcademicModal={() => {
+              setIsMandatoryAcademicPrompt(false);
+              setAcademicModalOpen(true);
+            }}
+            onOpenCourseNotes={(courseId) => {
+              setSelectedCourseId(courseId);
+              setActiveTab('notes');
+            }}
+            onOpenCourseClimb={(courseId) => {
+              setSelectedCourseId(courseId);
+              setActiveTab('climb');
+            }}
           />
         )}
       </>

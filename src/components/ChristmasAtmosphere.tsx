@@ -1,5 +1,6 @@
 import React, { useId } from 'react';
 import { useDeviceDisplayMode } from '../lib/deviceMode';
+import { usePerformanceMode } from '../lib/performanceMode';
 import { useUiTheme } from '../lib/uiTheme';
 
 interface SnowFlakeSpec {
@@ -46,6 +47,8 @@ const SNOWFLAKES: readonly SnowFlakeSpec[] = [
  */
 export const ChristmasSnowOverlay: React.FC = () => {
   const { resolvedUi } = useDeviceDisplayMode();
+  const { isLowPerf } = usePerformanceMode();
+  if (isLowPerf) return null;
   const visibleFlakes =
     resolvedUi === 'mobile'
       ? SNOWFLAKES.filter((_, idx) => idx % 2 === 0 || idx % 5 === 0)

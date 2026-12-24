@@ -32,7 +32,7 @@ import {
 } from './studyPerks';
 import { computeLevel, maxDateKey, mergeStreakDaysRespectingReset } from './streak';
 
-export const SYNC_BATCH_INTERVAL_MS = 0; // Real-time immediate sync to Firestore
+export const SYNC_BATCH_INTERVAL_MS = 4000; // Coalesce rapid taps while flushing immediately on hide/close/online
 
 const PENDING_QUEUE_PREFIX = 'summitpath_pending_sync_v2_';
 
@@ -209,13 +209,6 @@ function saveQueue(uid: string, q: PendingSyncQueue) {
 
 function scheduleDebouncedFlush(uid: string) {
   if (typeof window === 'undefined' || !uid) return;
-  if (SYNC_BATCH_INTERVAL_MS === 0) {
-    const fn = flushCallbacks.get(uid);
-    if (fn) {
-      void fn().catch(() => {});
-    }
-    return;
-  }
   // Schedule once per dirty batch
   if (activeTimers.has(uid)) return;
 

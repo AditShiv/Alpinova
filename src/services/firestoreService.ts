@@ -41,6 +41,11 @@ import {
   normalizeBannerColor,
   sanitizeBannerText,
 } from '../lib/cornerBanners';
+import { normalizeFolderRole } from '../lib/folderRoles';
+import {
+  isQuestionEligibleForScoring,
+  QUESTION_COOLDOWN_MS,
+} from '../lib/strengthsEngine';
 import { STARTER_TRAIL_COINS } from '../lib/focusCoins';
 import {
   evaluateLeagueRollover,
@@ -127,7 +132,9 @@ import {
 
 const getDoc = (async (ref: any) => {
   const snap = await _getDoc(ref);
-  if (!snap?.metadata?.fromCache) {
+  if (snap?.metadata?.fromCache) {
+    trackFirestoreOp('cacheHits', 1);
+  } else {
     trackFirestoreOp('reads', 1);
   }
   return snap;
@@ -135,7 +142,9 @@ const getDoc = (async (ref: any) => {
 
 const getDocs = (async (q: any) => {
   const snap = await _getDocs(q);
-  if (!snap?.metadata?.fromCache) {
+  if (snap?.metadata?.fromCache) {
+    trackFirestoreOp('cacheHits', Math.max(1, snap.size));
+  } else {
     trackFirestoreOp('reads', Math.max(1, snap.size));
   }
   return snap;
@@ -196,8 +205,10 @@ const onSnapshot = ((target: any, arg2: any, arg3?: any, arg4?: any) => {
   const nextCb = hasOptions ? arg3 : arg2;
   const errCb = hasOptions ? arg4 : arg3;
   const wrappedNext = (snap: any) => {
-    if (!snap?.metadata?.fromCache) {
-      const unitCount = typeof snap?.size === 'number' ? Math.max(1, snap.size) : 1;
+    const unitCount = typeof snap?.size === 'number' ? Math.max(1, snap.size) : 1;
+    if (snap?.metadata?.fromCache) {
+      trackFirestoreOp('cacheHits', unitCount);
+    } else {
       trackFirestoreOp('listenerEvents', unitCount);
     }
     if (typeof nextCb === 'function') {
@@ -247,7 +258,9 @@ function isOfflineError(error: unknown): boolean {
 async function getDocOfflineSafe(ref: any) {
   if (!isDeviceOnline()) {
     try {
-      return await getDocFromCache(ref);
+      const cached = await getDocFromCache(ref);
+      trackFirestoreOp('cacheHits', 1);
+      return cached;
     } catch {
       return null;
     }
@@ -257,10 +270,35 @@ async function getDocOfflineSafe(ref: any) {
   } catch (error) {
     if (isOfflineError(error)) {
       try {
-        return await getDocFromCache(ref);
+        const cached = await getDocFromCache(ref);
+        trackFirestoreOp('cacheHits', 1);
+        return cached;
       } catch {
         return null;
       }
+    }
+    throw error;
+  }
+}
+
+/**
+ * Reads a query snapshot safely whether online or offline.
+ * When offline (or when server read fails due to connectivity),
+ * falls back to Firestore's IndexedDB local cache (`getDocsFromCache`).
+ */
+async function getDocsOfflineSafe(q: any) {
+  if (!isDeviceOnline()) {
+    const cached = await getDocsFromCache(q);
+    trackFirestoreOp('cacheHits', Math.max(1, cached.size));
+    return cached;
+  }
+  try {
+    return await getDocs(q);
+  } catch (error) {
+    if (isOfflineError(error)) {
+      const cached = await getDocsFromCache(q);
+      trackFirestoreOp('cacheHits', Math.max(1, cached.size));
+      return cached;
     }
     throw error;
   }
@@ -337,16 +375,20 @@ import {
   GeneratedStudyPayload,
   KeyConcept,
   LeaderboardEntry,
+  CourseDiagnostic,
   LiveQuizParticipant,
   LiveQuizSession,
   LiveSessionStatus,
   NewYearRewardClaim,
   PracticeQuestion,
+  QuestionAnswerEvent,
   SharedChapterQuiz,
   StudyCourse,
   StudyFolder,
+  StudyFolderRole,
   StudyGuide,
   SummitAchievement,
+  TopicBreakdownStat,
   UserProfile,
 } from '../types/study';
 
@@ -1281,6 +1323,42 @@ export function subscribeReleasedFolders(
   );
 }
 
+export function subscribeReleasedFoldersDelta(
+  sinceMs: number,
+  onDeltas: (folders: StudyFolder[], fromCache: boolean) => void,
+  onFallbackNeeded?: () => void
+) {
+  const path = 'folders';
+  const q = query(
+    collection(db, 'folders'),
+    where('isReleased', '==', true),
+    where('updatedAt', '>', Timestamp.fromMillis(sinceMs))
+  );
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const deletedSet = getDeletedFolderNames();
+      const items = snap.docs
+        .map((d) => d.data({ serverTimestamps: 'estimate' }) as StudyFolder)
+        .filter(
+          (f) =>
+            f.isReleased === true &&
+            !deletedSet.has(String(f.name || '').trim().toLowerCase())
+        );
+      onDeltas(items, snap.metadata.fromCache);
+    },
+    (error) => {
+      const code = String((error as any)?.code || '').toLowerCase();
+      if (code === 'failed-precondition' || code === 'invalid-argument') {
+        onFallbackNeeded?.();
+        return;
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
 export async function fetchSharedFoldersOnce(isAdmin = false): Promise<{
   items: StudyFolder[];
   maxUpdatedAtMs: number;
@@ -1290,7 +1368,7 @@ export async function fetchSharedFoldersOnce(isAdmin = false): Promise<{
     const q = isAdmin
       ? collection(db, 'folders')
       : query(collection(db, 'folders'), where('isReleased', '==', true));
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineSafe(q);
     const deletedSet = getDeletedFolderNames();
     const items = snap.docs
       .map((d) => d.data({ serverTimestamps: 'estimate' }) as StudyFolder)
@@ -1411,6 +1489,48 @@ export function subscribeReleasedCourses(
   );
 }
 
+export function subscribeReleasedCoursesDelta(
+  sinceMs: number,
+  onDeltas: (courses: StudyCourse[], fromCache: boolean) => void,
+  onFallbackNeeded?: () => void
+) {
+  const path = 'courses';
+  const q = query(
+    collection(db, 'courses'),
+    where('isReleased', '==', true),
+    where('updatedAt', '>', Timestamp.fromMillis(sinceMs))
+  );
+  return onSnapshot(
+    q,
+    { includeMetadataChanges: true },
+    (snap) => {
+      const items = snap.docs
+        .map((d) => {
+          const data = d.data({ serverTimestamps: 'estimate' }) as Omit<
+            StudyCourse,
+            'completedLessonIds' | 'practiceQuizBestScore' | 'earnedXp'
+          >;
+          return {
+            ...data,
+            completedLessonIds: [],
+            practiceQuizBestScore: 0,
+            earnedXp: 0,
+          } as StudyCourse;
+        })
+        .filter((c) => c.isReleased === true);
+      onDeltas(items, snap.metadata.fromCache);
+    },
+    (error) => {
+      const code = String((error as any)?.code || '').toLowerCase();
+      if (code === 'failed-precondition' || code === 'invalid-argument') {
+        onFallbackNeeded?.();
+        return;
+      }
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+  );
+}
+
 export async function fetchSharedCoursesOnce(isAdmin = false): Promise<{
   items: StudyCourse[];
   maxUpdatedAtMs: number;
@@ -1420,7 +1540,7 @@ export async function fetchSharedCoursesOnce(isAdmin = false): Promise<{
     const q = isAdmin
       ? collection(db, 'courses')
       : query(collection(db, 'courses'), where('isReleased', '==', true));
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineSafe(q);
     const items = snap.docs
       .map((d) => {
         const data = d.data({ serverTimestamps: 'estimate' }) as Omit<
@@ -1583,15 +1703,12 @@ export async function fetchUserProfileOnce(uid: string): Promise<UserProfile | n
         : undefined;
       const mergedLastStudyDate = maxDateKey(base.lastStudyDate, raw.lastStudyDate, ...mergedDates);
       const mergedFrozenDate = maxDateKey(base.streakFrozenDate, raw.streakFrozenDate) || undefined;
-      const baseDateNewer =
-        isValidDateKey(base.lastStudyDate) &&
-        (!isValidDateKey(raw.lastStudyDate) || base.lastStudyDate > raw.lastStudyDate);
-      const baseFrozenNewer =
-        isValidDateKey(base.streakFrozenDate) &&
-        (!isValidDateKey(raw.streakFrozenDate) || base.streakFrozenDate > raw.streakFrozenDate);
-      const resolvedFreezes = baseDateNewer || baseFrozenNewer
-        ? (typeof base.streakFreezeCount === 'number' ? base.streakFreezeCount : raw.streakFreezeCount)
-        : (typeof raw.streakFreezeCount === 'number' ? raw.streakFreezeCount : base.streakFreezeCount);
+      const resolvedFreezes =
+        typeof raw.streakFreezeCount === 'number' && Number.isFinite(raw.streakFreezeCount)
+          ? raw.streakFreezeCount
+          : typeof base.streakFreezeCount === 'number' && Number.isFinite(base.streakFreezeCount)
+          ? base.streakFreezeCount
+          : undefined;
       const resolvedDailyXp =
         mergedLastStudyDate === base.lastStudyDate && mergedLastStudyDate === raw.lastStudyDate
           ? Math.max(Number(base.dailyXp) || 0, Number(raw.dailyXp) || 0)
@@ -1638,7 +1755,11 @@ export async function fetchUserProfileOnce(uid: string): Promise<UserProfile | n
         ),
         studyHistoryDates: mergedDates,
         coins:
-          typeof base.coins === 'number' && Number.isFinite(base.coins) ? base.coins : raw.coins,
+          typeof raw.coins === 'number' && Number.isFinite(raw.coins)
+            ? raw.coins
+            : typeof base.coins === 'number' && Number.isFinite(base.coins)
+            ? base.coins
+            : STARTER_TRAIL_COINS,
         avatar: raw.avatar || base.avatar,
         ...(mergedUnlocked.length > 0 ? { unlockedCosmetics: mergedUnlocked } : {}),
         ...(syncedGear !== undefined ? { equippedMascotGear: syncedGear } : {}),
@@ -1695,7 +1816,7 @@ export async function fetchUserCourseProgressOnce(
   const path = `users/${uid}/courseProgress`;
   try {
     const [snap, existingSnap] = await Promise.all([
-      getDocs(query(collection(db, 'users', uid, 'courseProgress'), where('uid', '==', uid))),
+      getDocsOfflineSafe(query(collection(db, 'users', uid, 'courseProgress'), where('uid', '==', uid))),
       loadSnapshot<Record<string, CourseProgress>>(SNAPSHOT_KEYS.userProgress(uid)),
     ]);
 
@@ -1768,7 +1889,7 @@ export function subscribeUserFlashcards(
 export async function fetchUserFlashcardsOnce(uid: string): Promise<Flashcard[]> {
   const path = `users/${uid}/flashcards`;
   try {
-    const snap = await getDocs(
+    const snap = await getDocsOfflineSafe(
       query(collection(db, 'users', uid, 'flashcards'), where('uid', '==', uid))
     );
     const items = snap.docs
@@ -1812,7 +1933,7 @@ export function subscribeLeaderboard(onData: (entries: LeaderboardEntry[]) => vo
 export async function fetchLeaderboardOnce(): Promise<LeaderboardEntry[]> {
   const path = 'leaderboard';
   try {
-    const snap = await getDocs(
+    const snap = await getDocsOfflineSafe(
       query(collection(db, 'leaderboard'), where('isPublic', '==', true), limit(150))
     );
     const hiddenAdminUid = isAdminUser(auth.currentUser) ? auth.currentUser?.uid : null;
@@ -2066,7 +2187,7 @@ export function subscribeSummitAchievements(
 export async function fetchSummitAchievementsOnce(): Promise<SummitAchievement[]> {
   const path = 'summitAchievements';
   try {
-    const snap = await getDocs(
+    const snap = await getDocsOfflineSafe(
       query(collection(db, 'summitAchievements'), where('isPublic', '==', true), limit(40))
     );
     const fallbackNow = Date.now();
@@ -2327,7 +2448,7 @@ export async function fetchChapterRequestsOnce(
     const q = isAdmin
       ? query(collection(db, 'chapterRequests'), limit(80))
       : query(collection(db, 'chapterRequests'), where('uid', '==', uid), limit(40));
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineSafe(q);
     const fallbackNow = Date.now();
     const items = snap.docs
       .map((d) => {
@@ -2539,7 +2660,7 @@ export async function fetchContentReportsOnce(
     const q = isAdmin
       ? query(collection(db, 'contentReports'), limit(120))
       : query(collection(db, 'contentReports'), where('uid', '==', uid), limit(60));
-    const snap = await getDocs(q);
+    const snap = await getDocsOfflineSafe(q);
     const fallbackNow = Date.now();
     const items = snap.docs
       .map((d) => {
@@ -3448,13 +3569,15 @@ export async function createSharedFolder(
   order?: number,
   bannerText?: string,
   bannerColor?: BannerColorKey,
-  isReleased = true
+  isReleased = true,
+  folderRole?: StudyFolderRole
 ): Promise<string> {
   const cleanedName = name.trim().slice(0, 80);
   const cleanedDesc = description.trim().slice(0, 300);
   if (!cleanedName) {
     throw new Error('Folder name cannot be empty.');
   }
+  const cleanRole = normalizeFolderRole(folderRole);
   const rawParentId = parentId && parentId.trim() ? parentId.trim() : null;
   const cleanParentId =
     rawParentId && /^[a-zA-Z0-9_\-]+$/.test(rawParentId) ? rawParentId : null;
@@ -3477,6 +3600,7 @@ export async function createSharedFolder(
       uid,
       name: cleanedName,
       description: cleanedDesc,
+      folderRole: cleanRole,
       isReleased,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -3500,6 +3624,7 @@ export async function createSharedFolder(
       uid,
       name: cleanedName,
       description: cleanedDesc,
+      folderRole: cleanRole,
       isReleased,
       ...(cleanParentId ? { parentId: cleanParentId } : {}),
       ...(typeof order === 'number' && Number.isFinite(order) ? { order } : {}),
@@ -3530,13 +3655,15 @@ export async function renameOrEditSharedFolder(
   newParentId?: string | null,
   bannerText?: string,
   bannerColor?: BannerColorKey,
-  isReleased?: boolean
+  isReleased?: boolean,
+  folderRole?: StudyFolderRole
 ): Promise<void> {
   const cleanedName = newName.trim().slice(0, 80);
   const cleanedDesc = newDescription.trim().slice(0, 300);
   if (!cleanedName) {
     throw new Error('Folder name cannot be empty.');
   }
+  const cleanRole = folderRole !== undefined ? normalizeFolderRole(folderRole) : undefined;
 
   const rawParentId =
     newParentId && typeof newParentId === 'string' && newParentId.trim()
@@ -3571,6 +3698,9 @@ export async function renameOrEditSharedFolder(
         description: cleanedDesc,
         updatedAt: serverTimestamp(),
       };
+      if (cleanRole !== undefined) {
+        patch.folderRole = cleanRole;
+      }
       if (newParentId !== undefined) {
         patch.parentId = cleanNewParentId || '';
       }
@@ -3590,6 +3720,7 @@ export async function renameOrEditSharedFolder(
         uid,
         name: cleanedName,
         description: cleanedDesc,
+        folderRole: cleanRole ?? 'general',
         isReleased: typeof isReleased === 'boolean' ? isReleased : true,
         createdAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -3624,6 +3755,8 @@ export async function renameOrEditSharedFolder(
       uid: existingFolderObj?.uid || uid,
       name: cleanedName,
       description: cleanedDesc,
+      folderRole:
+        cleanRole !== undefined ? cleanRole : normalizeFolderRole(existingFolderObj?.folderRole),
       parentId:
         newParentId !== undefined
           ? cleanNewParentId || ''
@@ -5688,7 +5821,9 @@ export async function flushPendingSyncToFirestore(
 
     try {
       const [userSnap, leaderSnap] = await Promise.all([
-        getDocOfflineSafe(userRef).catch(() => null),
+        flushedSnapshot.profileDirty
+          ? getDocOfflineSafe(userRef).catch(() => null)
+          : Promise.resolve(null),
         flushedSnapshot.leaderboardDirty
           ? getDocOfflineSafe(leaderRef).catch(() => null)
           : Promise.resolve(null),
@@ -7017,7 +7152,7 @@ export function subscribeUserCustomQuizzes(
 export async function fetchUserCustomQuizzesOnce(uid: string): Promise<CustomChapterQuiz[]> {
   const path = `users/${uid}/customQuizzes`;
   try {
-    const snap = await getDocs(
+    const snap = await getDocsOfflineSafe(
       query(collection(db, 'users', uid, 'customQuizzes'), where('uid', '==', uid), limit(100))
     );
     const items = snap.docs
@@ -7249,7 +7384,7 @@ export function subscribeSharedQuizzes(onData: (quizzes: SharedChapterQuiz[]) =>
 export async function fetchSharedQuizzesOnce(): Promise<SharedChapterQuiz[]> {
   const path = 'sharedQuizzes';
   try {
-    const snap = await getDocs(
+    const snap = await getDocsOfflineSafe(
       query(collection(db, 'sharedQuizzes'), where('isPublished', '==', true), limit(100))
     );
     const items = snap.docs
@@ -7777,4 +7912,372 @@ export async function probeFirestoreQuotaHealth(): Promise<FirestoreProbeResult>
     };
   }
 }
+
+const DIAGNOSTICS_SYNC_TTL_MS = 10 * 60 * 1000;
+
+function sanitizeTopicStats(raw: TopicBreakdownStat[]): TopicBreakdownStat[] {
+  const map = new Map<string, { correct: number; total: number }>();
+  for (const item of raw) {
+    const topic = String(item?.topic || '').trim().slice(0, 80);
+    if (!topic) continue;
+    const total = Math.max(0, Math.min(10000, Math.round(Number(item?.total) || 0)));
+    const correct = Math.max(0, Math.min(total, Math.round(Number(item?.correct) || 0)));
+    if (total === 0) continue;
+    const prev = map.get(topic);
+    if (prev) {
+      const nextTotal = Math.min(10000, prev.total + total);
+      const nextCorrect = Math.min(nextTotal, prev.correct + correct);
+      map.set(topic, { correct: nextCorrect, total: nextTotal });
+    } else {
+      map.set(topic, { correct, total });
+    }
+  }
+  return Array.from(map.entries())
+    .slice(0, 20)
+    .map(([topic, stat]) => ({ topic, correct: stat.correct, total: stat.total }));
+}
+
+function pruneSeenQuestionTimestamps(
+  raw: Record<string, number> | undefined,
+  nowMs: number
+): Record<string, number> {
+  if (!raw || typeof raw !== 'object') return {};
+  const entries: Array<[string, number]> = [];
+  for (const [k, v] of Object.entries(raw)) {
+    if (!k || k.length > 48) continue;
+    const ts = Number(v);
+    if (!Number.isFinite(ts) || ts <= 0) continue;
+    entries.push([k, Math.round(ts)]);
+  }
+  // Drop expired entries first when map grows large, then cap strictly at 100
+  const filtered =
+    entries.length > 80
+      ? entries.filter(([, ts]) => nowMs - ts < QUESTION_COOLDOWN_MS)
+      : entries;
+  filtered.sort((a, b) => b[1] - a[1]);
+  const out: Record<string, number> = {};
+  for (const [k, ts] of filtered.slice(0, 100)) {
+    out[k] = ts;
+  }
+  return out;
+}
+
+function mergeCourseDiagnosticRecord(
+  uid: string,
+  prev: CourseDiagnostic | undefined,
+  update: {
+    courseId: string;
+    subject: string;
+    correctCount?: number;
+    totalQuestions?: number;
+    scorePercent: number;
+    isDiagnostic?: boolean;
+    topicStats?: TopicBreakdownStat[];
+    weakTopics?: string[];
+    answerEvents?: QuestionAnswerEvent[];
+  }
+): CourseDiagnostic {
+  const nowMs = Date.now();
+  const safeSubject =
+    String(update.subject || prev?.subject || 'General').trim().slice(0, 80) || 'General';
+  const scorePct = Math.max(0, Math.min(100, Math.round(Number(update.scorePercent) || 0)));
+
+  const prevSeen = pruneSeenQuestionTimestamps(prev?.seenQuestionTimestamps, nowMs);
+  const nextSeen: Record<string, number> = { ...prevSeen };
+
+  let prevTotal = Math.max(0, Math.round(prev?.totalQuestions || 0));
+  let prevCorrect = Math.max(0, Math.min(prevTotal, Math.round(prev?.correctCount || 0)));
+  let lastScorePercent = Math.max(0, Math.min(100, Math.round(prev?.lastScorePercent || 0)));
+  let mergedTopicStats = sanitizeTopicStats(prev?.topicStats || []);
+  let firstQuizScorePercent =
+    typeof prev?.firstQuizScorePercent === 'number' && Number.isFinite(prev.firstQuizScorePercent)
+      ? Math.max(0, Math.min(100, Math.round(prev.firstQuizScorePercent)))
+      : undefined;
+  let firstQuizAtMs =
+    typeof prev?.firstQuizAtMs === 'number' && Number.isFinite(prev.firstQuizAtMs) && prev.firstQuizAtMs > 0
+      ? Math.round(prev.firstQuizAtMs)
+      : undefined;
+
+  let diagnosticBestPercent = Math.max(
+    0,
+    Math.min(100, Math.round(prev?.diagnosticBestPercent || 0))
+  );
+
+  if (Array.isArray(update.answerEvents) && update.answerEvents.length > 0) {
+    const batchHandled = new Set<string>();
+    let eligibleTotal = 0;
+    let eligibleCorrect = 0;
+    const eligibleTopicDeltas: TopicBreakdownStat[] = [];
+
+    for (const ev of update.answerEvents) {
+      const qKey = String(ev?.questionKey || '').trim().slice(0, 48);
+      if (!qKey) continue;
+
+      const eligible = isQuestionEligibleForScoring(qKey, prevSeen, nowMs);
+      if (eligible && !batchHandled.has(qKey)) {
+        batchHandled.add(qKey);
+        eligibleTotal += 1;
+        if (ev.isCorrect) eligibleCorrect += 1;
+        const topic = String(ev.topic || '').trim().slice(0, 80);
+        if (topic) {
+          eligibleTopicDeltas.push({
+            topic,
+            correct: ev.isCorrect ? 1 : 0,
+            total: 1,
+          });
+        }
+      }
+
+      // Silently reset the rolling 7-day cooldown from when this question was last answered
+      nextSeen[qKey] = nowMs;
+    }
+
+    if (eligibleTotal > 0) {
+      const freshPct = Math.round((eligibleCorrect / eligibleTotal) * 100);
+      prevTotal = Math.min(1000000, prevTotal + eligibleTotal);
+      prevCorrect = Math.min(prevTotal, prevCorrect + eligibleCorrect);
+      lastScorePercent = freshPct;
+      mergedTopicStats = sanitizeTopicStats([...mergedTopicStats, ...eligibleTopicDeltas]);
+      if (firstQuizAtMs === undefined || nowMs - firstQuizAtMs >= QUESTION_COOLDOWN_MS) {
+        firstQuizScorePercent = freshPct;
+        firstQuizAtMs = nowMs;
+      }
+      if (update.isDiagnostic) {
+        diagnosticBestPercent = Math.max(diagnosticBestPercent, freshPct);
+      }
+    }
+  } else {
+    // Coarse quiz callback (no per-question list): only count the first try in the 7-day window
+    const coarseEligible =
+      firstQuizAtMs === undefined || nowMs - firstQuizAtMs >= QUESTION_COOLDOWN_MS;
+    if (coarseEligible) {
+      firstQuizScorePercent = scorePct;
+      firstQuizAtMs = nowMs;
+      if (prevTotal === 0) {
+        lastScorePercent = scorePct;
+      }
+      if (update.isDiagnostic) {
+        diagnosticBestPercent = Math.max(diagnosticBestPercent, scorePct);
+      }
+    }
+  }
+
+  const attempts = Math.min(100000, (prev?.attempts || 0) + 1);
+  const diagnosticAttempts = Math.min(
+    100000,
+    (prev?.diagnosticAttempts || 0) + (update.isDiagnostic ? 1 : 0)
+  );
+
+  const derivedWeakTopics = mergedTopicStats
+    .filter((t) => t.total > 0 && (t.correct / t.total) * 100 < 45)
+    .map((t) => t.topic);
+
+  const weakTopics = Array.from(new Set(derivedWeakTopics)).slice(0, 12);
+
+  return {
+    courseId: update.courseId,
+    uid,
+    subject: safeSubject,
+    attempts,
+    correctCount: prevCorrect,
+    totalQuestions: prevTotal,
+    lastScorePercent,
+    diagnosticBestPercent,
+    diagnosticAttempts,
+    weakTopics,
+    topicStats: mergedTopicStats,
+    lastAttemptAtMs: nowMs,
+    ...(firstQuizScorePercent !== undefined ? { firstQuizScorePercent } : {}),
+    ...(firstQuizAtMs !== undefined ? { firstQuizAtMs } : {}),
+    seenQuestionTimestamps: pruneSeenQuestionTimestamps(nextSeen, nowMs),
+    createdAt: prev?.createdAt,
+    updatedAt: prev?.updatedAt,
+  };
+}
+
+async function writeSingleCourseDiagnosticToFirestore(
+  uid: string,
+  record: CourseDiagnostic,
+  hasExistingDoc: boolean
+): Promise<void> {
+  if (!isDeviceOnline()) return;
+  const path = `users/${uid}/courseDiagnostics/${record.courseId}`;
+  const docRef = doc(db, 'users', uid, 'courseDiagnostics', record.courseId);
+
+  const mutableFields: Record<string, unknown> = {
+    subject: record.subject,
+    attempts: record.attempts,
+    correctCount: record.correctCount,
+    totalQuestions: record.totalQuestions,
+    lastScorePercent: record.lastScorePercent,
+    diagnosticBestPercent: record.diagnosticBestPercent,
+    diagnosticAttempts: record.diagnosticAttempts,
+    weakTopics: record.weakTopics,
+    topicStats: record.topicStats,
+    lastAttemptAtMs: record.lastAttemptAtMs,
+    ...(record.firstQuizScorePercent !== undefined
+      ? { firstQuizScorePercent: record.firstQuizScorePercent }
+      : {}),
+    ...(record.firstQuizAtMs !== undefined ? { firstQuizAtMs: record.firstQuizAtMs } : {}),
+    ...(record.seenQuestionTimestamps !== undefined
+      ? { seenQuestionTimestamps: record.seenQuestionTimestamps }
+      : {}),
+    updatedAt: serverTimestamp(),
+  };
+
+  try {
+    if (hasExistingDoc) {
+      try {
+        await updateDoc(docRef, mutableFields);
+        return;
+      } catch (err: any) {
+        if (err?.code !== 'not-found') throw err;
+      }
+    }
+    await setDoc(docRef, {
+      courseId: record.courseId,
+      uid,
+      ...mutableFields,
+      createdAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (!isOfflineError(error)) {
+      handleFirestoreError(error, hasExistingDoc ? OperationType.UPDATE : OperationType.CREATE, path);
+    }
+  }
+}
+
+export async function loadCourseDiagnosticsSnapshot(
+  uid: string
+): Promise<Record<string, CourseDiagnostic>> {
+  const snap = await loadSnapshot<Record<string, CourseDiagnostic>>(
+    SNAPSHOT_KEYS.userDiagnostics(uid)
+  );
+  return snap?.data || {};
+}
+
+export async function syncCourseDiagnostics(
+  uid: string,
+  forceServer = false
+): Promise<Record<string, CourseDiagnostic>> {
+  const cached = await loadSnapshot<Record<string, CourseDiagnostic>>(
+    SNAPSHOT_KEYS.userDiagnostics(uid)
+  );
+  const cachedMap = cached?.data || {};
+
+  if (!isDeviceOnline()) {
+    return cachedMap;
+  }
+  if (!forceServer && cached && Date.now() - cached.syncedAtMs < DIAGNOSTICS_SYNC_TTL_MS) {
+    return cachedMap;
+  }
+
+  const path = `users/${uid}/courseDiagnostics`;
+  try {
+    const q = query(
+      collection(db, 'users', uid, 'courseDiagnostics'),
+      where('uid', '==', uid),
+      limit(100)
+    );
+    const snap = await getDocsOfflineSafe(q);
+    const nextMap: Record<string, CourseDiagnostic> = { ...cachedMap };
+    snap.forEach((docSnap) => {
+      const data = docSnap.data() as CourseDiagnostic;
+      if (!data?.courseId) return;
+      const localPrev = cachedMap[data.courseId];
+      if (localPrev && (localPrev.lastAttemptAtMs || 0) > (data.lastAttemptAtMs || 0)) {
+        nextMap[data.courseId] = localPrev;
+      } else {
+        nextMap[data.courseId] = normalizeForSnapshot(data);
+      }
+    });
+    await saveSnapshot(SNAPSHOT_KEYS.userDiagnostics(uid), nextMap, getMaxUpdatedAtMs(Object.values(nextMap)));
+    return nextMap;
+  } catch (error) {
+    if (!isOfflineError(error)) {
+      handleFirestoreError(error, OperationType.LIST, path);
+    }
+    return cachedMap;
+  }
+}
+
+export async function recordCourseQuizDiagnostic(
+  uid: string,
+  input: {
+    courseId: string;
+    subject: string;
+    scorePercent: number;
+    correctCount?: number;
+    totalQuestions?: number;
+    isDiagnostic?: boolean;
+    topicStats?: TopicBreakdownStat[];
+    weakTopics?: string[];
+    answerEvents?: QuestionAnswerEvent[];
+  },
+  existingMapOverride?: Record<string, CourseDiagnostic>
+): Promise<Record<string, CourseDiagnostic>> {
+  const currentMap =
+    existingMapOverride || (await loadCourseDiagnosticsSnapshot(uid));
+  const prev = currentMap[input.courseId];
+  const merged = mergeCourseDiagnosticRecord(uid, prev, input);
+
+  const nextMap: Record<string, CourseDiagnostic> = {
+    ...currentMap,
+    [input.courseId]: merged,
+  };
+
+  await saveSnapshot(
+    SNAPSHOT_KEYS.userDiagnostics(uid),
+    nextMap,
+    Date.now()
+  );
+
+  void writeSingleCourseDiagnosticToFirestore(uid, merged, Boolean(prev?.updatedAt || prev?.createdAt)).catch(
+    () => {}
+  );
+
+  return nextMap;
+}
+
+export async function recordDiagnosticQuizBatch(
+  uid: string,
+  entries: Array<{
+    courseId: string;
+    subject: string;
+    correctCount: number;
+    totalQuestions: number;
+    scorePercent: number;
+    topicStats: TopicBreakdownStat[];
+    weakTopics: string[];
+    answerEvents: QuestionAnswerEvent[];
+  }>,
+  existingMapOverride?: Record<string, CourseDiagnostic>
+): Promise<Record<string, CourseDiagnostic>> {
+  const currentMap =
+    existingMapOverride || (await loadCourseDiagnosticsSnapshot(uid));
+  const nextMap: Record<string, CourseDiagnostic> = { ...currentMap };
+  const writes: Array<{ record: CourseDiagnostic; hasExistingDoc: boolean }> = [];
+
+  for (const entry of entries) {
+    if (!entry.courseId || entry.totalQuestions <= 0) continue;
+    const prev = nextMap[entry.courseId];
+    const merged = mergeCourseDiagnosticRecord(uid, prev, {
+      ...entry,
+      isDiagnostic: true,
+    });
+    nextMap[entry.courseId] = merged;
+    writes.push({ record: merged, hasExistingDoc: Boolean(prev?.updatedAt || prev?.createdAt) });
+  }
+
+  await saveSnapshot(SNAPSHOT_KEYS.userDiagnostics(uid), nextMap, Date.now());
+
+  if (isDeviceOnline()) {
+    await Promise.allSettled(
+      writes.map((w) => writeSingleCourseDiagnosticToFirestore(uid, w.record, w.hasExistingDoc))
+    );
+  }
+
+  return nextMap;
+}
+
 

@@ -905,7 +905,7 @@ export const GamifiedClimbView: React.FC<GamifiedClimbViewProps> = ({
 
                     <div className="bg-slate-50 border border-slate-200 rounded-2xl p-6 space-y-4">
                       <div className="flex flex-wrap items-start justify-between gap-3">
-                        <h3 className="font-display text-xl font-bold text-slate-900">
+                        <h3 className="font-display text-xl tv-climb-heading font-bold text-slate-900">
                           {activeLesson.explanationSlides[slideIdx].heading}
                         </h3>
                         <div className="flex items-center gap-2 shrink-0">
@@ -972,14 +972,14 @@ export const GamifiedClimbView: React.FC<GamifiedClimbViewProps> = ({
                             {speechState.error || speechState.notice}
                           </p>
                         )}
-                      <p className="text-[15px] text-slate-700 leading-relaxed whitespace-pre-line">
+                      <p className="text-[15px] tv-climb-explanation text-slate-700 leading-relaxed whitespace-pre-line">
                         {activeLesson.explanationSlides[slideIdx].body}
                       </p>
                       <div className="pt-4 border-t border-slate-200">
                         <p className="text-xs font-semibold text-emerald-800 mb-1">
                           Key Takeaway
                         </p>
-                        <p className="text-sm font-medium text-slate-900">
+                        <p className="text-sm tv-climb-takeaway font-medium text-slate-900">
                           {activeLesson.explanationSlides[slideIdx].keyTakeaway}
                         </p>
                       </div>
@@ -1265,7 +1265,7 @@ export const GamifiedClimbView: React.FC<GamifiedClimbViewProps> = ({
                           <CheckCircle2 className="w-4 h-4 text-emerald-600" />
                           <span>Correct! Explanation</span>
                         </div>
-                        <p className="text-slate-700">{activeLesson.quizzes[quizIdx].explanation}</p>
+                        <p className="text-slate-700 tv-climb-explanation">{activeLesson.quizzes[quizIdx].explanation}</p>
                       </div>
                     )}
 
