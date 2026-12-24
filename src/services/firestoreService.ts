@@ -32,6 +32,7 @@ import {
   SNAPSHOT_KEYS,
 } from '../lib/localSnapshotStore';
 import {
+  getFirebaseSubscriptionConfig,
   isFirestoreQuotaMessage,
   recordFirestoreQuotaError,
   trackFirestoreOp,
@@ -130,34 +131,71 @@ import {
   queueProfileUpdate,
 } from '../lib/syncQueue';
 
+function estimateDocPayloadBytes(data: unknown): number {
+  if (!data || typeof data !== 'object') return 256;
+  try {
+    // +128 bytes overhead for Firestore document path & metadata
+    return JSON.stringify(data).length + 128;
+  } catch {
+    return 1024;
+  }
+}
+
+function estimateSnapReadUnits(snap: any): number {
+  const isEnterprise = getFirebaseSubscriptionConfig().edition === 'enterprise';
+  if (!snap) return 1;
+  if (typeof snap.size === 'number') {
+    if (snap.size === 0 || !Array.isArray(snap.docs)) return 1;
+    if (!isEnterprise) return Math.max(1, snap.size);
+    let totalUnits = 0;
+    for (const d of snap.docs) {
+      const bytes = estimateDocPayloadBytes(typeof d?.data === 'function' ? d.data() : undefined);
+      totalUnits += Math.max(1, Math.ceil(bytes / 4096));
+    }
+    return Math.max(1, totalUnits);
+  }
+  if (typeof snap.exists === 'function' && !snap.exists()) return 1;
+  if (!isEnterprise) return 1;
+  const bytes = estimateDocPayloadBytes(typeof snap.data === 'function' ? snap.data() : undefined);
+  return Math.max(1, Math.ceil(bytes / 4096));
+}
+
+function estimateWriteUnits(payload: unknown): number {
+  if (getFirebaseSubscriptionConfig().edition !== 'enterprise') return 1;
+  const bytes = estimateDocPayloadBytes(payload);
+  return Math.max(1, Math.ceil(bytes / 1024));
+}
+
 const getDoc = (async (ref: any) => {
   const snap = await _getDoc(ref);
+  const units = estimateSnapReadUnits(snap);
   if (snap?.metadata?.fromCache) {
-    trackFirestoreOp('cacheHits', 1);
+    trackFirestoreOp('cacheHits', units);
   } else {
-    trackFirestoreOp('reads', 1);
+    trackFirestoreOp('reads', units);
   }
   return snap;
 }) as typeof _getDoc;
 
 const getDocs = (async (q: any) => {
   const snap = await _getDocs(q);
+  const units = estimateSnapReadUnits(snap);
   if (snap?.metadata?.fromCache) {
-    trackFirestoreOp('cacheHits', Math.max(1, snap.size));
+    trackFirestoreOp('cacheHits', units);
   } else {
-    trackFirestoreOp('reads', Math.max(1, snap.size));
+    trackFirestoreOp('reads', units);
   }
   return snap;
 }) as typeof _getDocs;
 
 const setDoc = (async (...args: any[]) => {
   await (_setDoc as any)(...args);
-  trackFirestoreOp('writes', 1);
+  trackFirestoreOp('writes', estimateWriteUnits(args[1]));
 }) as typeof _setDoc;
 
 const updateDoc = (async (...args: any[]) => {
   await (_updateDoc as any)(...args);
-  trackFirestoreOp('writes', 1);
+  trackFirestoreOp('writes', estimateWriteUnits(args[1]));
 }) as typeof _updateDoc;
 
 const deleteDoc = (async (ref: any) => {
@@ -174,18 +212,18 @@ const runTransaction = (async (database: any, updateFn: any, options?: any) => {
 
 const writeBatch = ((database: any) => {
   const batch = _writeBatch(database);
-  let writeCount = 0;
+  let writeUnits = 0;
   let deleteCount = 0;
   const origSet = batch.set.bind(batch);
   const origUpdate = batch.update.bind(batch);
   const origDelete = batch.delete.bind(batch);
   const origCommit = batch.commit.bind(batch);
   batch.set = ((...args: any[]) => {
-    writeCount += 1;
+    writeUnits += estimateWriteUnits(args[1]);
     return origSet(...(args as [any, any]));
   }) as any;
   batch.update = ((...args: any[]) => {
-    writeCount += 1;
+    writeUnits += estimateWriteUnits(args[1]);
     return origUpdate(...(args as [any, any]));
   }) as any;
   batch.delete = ((...args: any[]) => {
@@ -194,7 +232,7 @@ const writeBatch = ((database: any) => {
   }) as any;
   batch.commit = async () => {
     await origCommit();
-    if (writeCount > 0) trackFirestoreOp('writes', writeCount);
+    if (writeUnits > 0) trackFirestoreOp('writes', writeUnits);
     if (deleteCount > 0) trackFirestoreOp('deletes', deleteCount);
   };
   return batch;
@@ -204,10 +242,14 @@ const onSnapshot = ((target: any, arg2: any, arg3?: any, arg4?: any) => {
   const hasOptions = typeof arg2 === 'object' && arg2 !== null && typeof arg3 === 'function';
   const nextCb = hasOptions ? arg3 : arg2;
   const errCb = hasOptions ? arg4 : arg3;
+  let hasDeliveredFromServer = false;
   const wrappedNext = (snap: any) => {
-    const unitCount = typeof snap?.size === 'number' ? Math.max(1, snap.size) : 1;
+    const unitCount = estimateSnapReadUnits(snap);
     if (snap?.metadata?.fromCache) {
       trackFirestoreOp('cacheHits', unitCount);
+    } else if (!hasDeliveredFromServer) {
+      hasDeliveredFromServer = true;
+      trackFirestoreOp('reads', unitCount);
     } else {
       trackFirestoreOp('listenerEvents', unitCount);
     }
@@ -355,6 +397,7 @@ async function awaitOfflineQueueableWrite(
 }
 import {
   AccountRole,
+  AdminCourseGenerationMeta,
   AiContentSectionType,
   AvatarConfig,
   ChapterRequest,
@@ -1279,7 +1322,7 @@ export function subscribeSharedFoldersDelta(
   const path = 'folders';
   const q =
     sinceMs > 0
-      ? query(collection(db, 'folders'), where('updatedAt', '>', Timestamp.fromMillis(sinceMs)))
+      ? query(collection(db, 'folders'), where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1)))
       : collection(db, 'folders');
   return onSnapshot(
     q,
@@ -1332,7 +1375,7 @@ export function subscribeReleasedFoldersDelta(
   const q = query(
     collection(db, 'folders'),
     where('isReleased', '==', true),
-    where('updatedAt', '>', Timestamp.fromMillis(sinceMs))
+    where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1))
   );
   return onSnapshot(
     q,
@@ -1431,7 +1474,7 @@ export function subscribeSharedCoursesDelta(
   const path = 'courses';
   const q =
     sinceMs > 0
-      ? query(collection(db, 'courses'), where('updatedAt', '>', Timestamp.fromMillis(sinceMs)))
+      ? query(collection(db, 'courses'), where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1)))
       : collection(db, 'courses');
   return onSnapshot(
     q,
@@ -1498,7 +1541,7 @@ export function subscribeReleasedCoursesDelta(
   const q = query(
     collection(db, 'courses'),
     where('isReleased', '==', true),
-    where('updatedAt', '>', Timestamp.fromMillis(sinceMs))
+    where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1))
   );
   return onSnapshot(
     q,
@@ -2480,7 +2523,7 @@ export function subscribeAdminRequestsDelta(
     sinceMs > 0
       ? query(
           collection(db, 'chapterRequests'),
-          where('updatedAt', '>', Timestamp.fromMillis(sinceMs)),
+          where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1)),
           limit(80)
         )
       : query(collection(db, 'chapterRequests'), limit(80));
@@ -2692,7 +2735,7 @@ export function subscribeAdminContentReportsDelta(
     sinceMs > 0
       ? query(
           collection(db, 'contentReports'),
-          where('updatedAt', '>', Timestamp.fromMillis(sinceMs)),
+          where('updatedAt', '>', Timestamp.fromMillis(sinceMs + 1)),
           limit(120)
         )
       : query(collection(db, 'contentReports'), limit(120));
@@ -6377,6 +6420,19 @@ export async function deleteCourseAndFlashcards(uid: string, courseId: string): 
       delete nextProg[courseId];
       await saveSnapshot(SNAPSHOT_KEYS.userProgress(uid), nextProg);
     }
+    if (isAdminUser(auth.currentUser)) {
+      const metaSnapshot = await loadSnapshot<Record<string, AdminCourseGenerationMeta>>(
+        SNAPSHOT_KEYS.adminCourseMeta
+      );
+      if (metaSnapshot?.data && metaSnapshot.data[courseId]) {
+        const nextMeta = { ...metaSnapshot.data };
+        delete nextMeta[courseId];
+        await saveSnapshot(SNAPSHOT_KEYS.adminCourseMeta, nextMeta, metaSnapshot.maxUpdatedAtMs);
+      }
+      void deleteDoc(doc(db, 'adminCourseMeta', courseId)).catch(() => {
+        // Best-effort cleanup; ignore if rules not yet published or doc missing
+      });
+    }
     emitStoreEvent({ type: 'courseDeleted', courseId });
   } catch (error) {
     handleFirestoreError(error, OperationType.DELETE, coursePath);
@@ -7913,7 +7969,7 @@ export async function probeFirestoreQuotaHealth(): Promise<FirestoreProbeResult>
   }
 }
 
-const DIAGNOSTICS_SYNC_TTL_MS = 10 * 60 * 1000;
+const DIAGNOSTICS_SYNC_TTL_MS = 30 * 60 * 1000;
 
 function sanitizeTopicStats(raw: TopicBreakdownStat[]): TopicBreakdownStat[] {
   const map = new Map<string, { correct: number; total: number }>();
@@ -8279,5 +8335,147 @@ export async function recordDiagnosticQuizBatch(
 
   return nextMap;
 }
+
+const ADMIN_COURSE_META_SYNC_TTL_MS = 30 * 60 * 1000;
+
+export async function loadAdminCourseMetaSnapshot(): Promise<Record<string, AdminCourseGenerationMeta>> {
+  if (!isAdminUser(auth.currentUser)) return {};
+  const snap = await loadSnapshot<Record<string, AdminCourseGenerationMeta>>(
+    SNAPSHOT_KEYS.adminCourseMeta
+  );
+  return snap?.data && typeof snap.data === 'object' ? snap.data : {};
+}
+
+export async function fetchAdminCourseMetaOnce(
+  forceServer = false
+): Promise<Record<string, AdminCourseGenerationMeta>> {
+  if (!isAdminUser(auth.currentUser)) return {};
+  const snap = await loadSnapshot<Record<string, AdminCourseGenerationMeta>>(
+    SNAPSHOT_KEYS.adminCourseMeta
+  );
+  const cached: Record<string, AdminCourseGenerationMeta> =
+    snap?.data && typeof snap.data === 'object' ? snap.data : {};
+
+  if (!isDeviceOnline()) {
+    return cached;
+  }
+  if (!forceServer && snap && snap.syncedAtMs > 0 && Date.now() - snap.syncedAtMs < ADMIN_COURSE_META_SYNC_TTL_MS) {
+    return cached;
+  }
+
+  try {
+    const serverSnap = await getDocs(collection(db, 'adminCourseMeta'));
+    const nextMap: Record<string, AdminCourseGenerationMeta> = { ...cached };
+    serverSnap.docs.forEach((docSnap) => {
+      const data = docSnap.data() as AdminCourseGenerationMeta;
+      const cid = String(data?.courseId || docSnap.id || '').trim();
+      if (!cid) return;
+      nextMap[cid] = {
+        ...data,
+        courseId: cid,
+      };
+    });
+    await saveSnapshot(SNAPSHOT_KEYS.adminCourseMeta, nextMap, Date.now());
+    return nextMap;
+  } catch (err: any) {
+    const code = String(err?.code || '');
+    const msg = String(err?.message || '');
+    if (code === 'permission-denied' || msg.toLowerCase().includes('insufficient permissions')) {
+      console.warn(
+        '[AdminCourseMeta] Permission denied reading adminCourseMeta; using local cache. Publish the updated firestore.rules to sync across devices.'
+      );
+      return cached;
+    }
+    console.warn('[AdminCourseMeta] Failed to fetch adminCourseMeta:', err);
+    return cached;
+  }
+}
+
+export async function upsertAdminCourseMeta(
+  courseId: string,
+  patch: Partial<Omit<AdminCourseGenerationMeta, 'courseId' | 'updatedAt'>>
+): Promise<AdminCourseGenerationMeta | null> {
+  if (!isAdminUser(auth.currentUser) || !courseId) return null;
+
+  const snap = await loadSnapshot<Record<string, AdminCourseGenerationMeta>>(
+    SNAPSHOT_KEYS.adminCourseMeta
+  );
+  const currentMap: Record<string, AdminCourseGenerationMeta> =
+    snap?.data && typeof snap.data === 'object' ? snap.data : {};
+  const existing = currentMap[courseId];
+
+  const merged: AdminCourseGenerationMeta = {
+    ...(existing || { courseId }),
+    courseId,
+  };
+
+  if (typeof patch.generatedByModel === 'string' && patch.generatedByModel.trim()) {
+    merged.generatedByModel = patch.generatedByModel.trim().slice(0, 100);
+  }
+  if (typeof patch.generatedThinkingLevel === 'string' && patch.generatedThinkingLevel.trim()) {
+    merged.generatedThinkingLevel = patch.generatedThinkingLevel.trim().slice(0, 24);
+  }
+  if (typeof patch.generatedAtMs === 'number' && Number.isFinite(patch.generatedAtMs) && patch.generatedAtMs >= 0) {
+    merged.generatedAtMs = Math.round(patch.generatedAtMs);
+  }
+  if (typeof patch.lastRegeneratedByModel === 'string' && patch.lastRegeneratedByModel.trim()) {
+    merged.lastRegeneratedByModel = patch.lastRegeneratedByModel.trim().slice(0, 100);
+  }
+  if (typeof patch.lastRegeneratedThinkingLevel === 'string' && patch.lastRegeneratedThinkingLevel.trim()) {
+    merged.lastRegeneratedThinkingLevel = patch.lastRegeneratedThinkingLevel.trim().slice(0, 24);
+  }
+  if (typeof patch.lastRegeneratedAtMs === 'number' && Number.isFinite(patch.lastRegeneratedAtMs) && patch.lastRegeneratedAtMs >= 0) {
+    merged.lastRegeneratedAtMs = Math.round(patch.lastRegeneratedAtMs);
+  }
+  if (typeof patch.lastRegeneratedLanguage === 'string' && patch.lastRegeneratedLanguage.trim()) {
+    merged.lastRegeneratedLanguage = patch.lastRegeneratedLanguage.trim().slice(0, 32);
+  }
+  if (typeof patch.lastRegeneratedFallbackFrom === 'string' && patch.lastRegeneratedFallbackFrom.trim()) {
+    merged.lastRegeneratedFallbackFrom = patch.lastRegeneratedFallbackFrom.trim().slice(0, 100);
+  }
+
+  const localRecord: AdminCourseGenerationMeta = {
+    ...merged,
+    updatedAt: makeLocalTimestampObj(),
+  };
+
+  const nextMap: Record<string, AdminCourseGenerationMeta> = {
+    ...currentMap,
+    [courseId]: localRecord,
+  };
+  await saveSnapshot(SNAPSHOT_KEYS.adminCourseMeta, nextMap, snap?.maxUpdatedAtMs || Date.now());
+
+  if (isDeviceOnline()) {
+    const payload: Record<string, unknown> = {
+      courseId,
+      updatedAt: serverTimestamp(),
+    };
+    if (merged.generatedByModel) payload.generatedByModel = merged.generatedByModel;
+    if (merged.generatedThinkingLevel) payload.generatedThinkingLevel = merged.generatedThinkingLevel;
+    if (typeof merged.generatedAtMs === 'number') payload.generatedAtMs = merged.generatedAtMs;
+    if (merged.lastRegeneratedByModel) payload.lastRegeneratedByModel = merged.lastRegeneratedByModel;
+    if (merged.lastRegeneratedThinkingLevel) payload.lastRegeneratedThinkingLevel = merged.lastRegeneratedThinkingLevel;
+    if (typeof merged.lastRegeneratedAtMs === 'number') payload.lastRegeneratedAtMs = merged.lastRegeneratedAtMs;
+    if (merged.lastRegeneratedLanguage) payload.lastRegeneratedLanguage = merged.lastRegeneratedLanguage;
+    if (merged.lastRegeneratedFallbackFrom) payload.lastRegeneratedFallbackFrom = merged.lastRegeneratedFallbackFrom;
+
+    try {
+      await setDoc(doc(db, 'adminCourseMeta', courseId), payload, { merge: true });
+    } catch (err: any) {
+      const code = String(err?.code || '');
+      const msg = String(err?.message || '');
+      if (code === 'permission-denied' || msg.toLowerCase().includes('insufficient permissions')) {
+        console.warn(
+          '[AdminCourseMeta] Saved model info locally only. Publish the updated firestore.rules in Firebase Console to sync across devices.'
+        );
+      } else {
+        console.warn('[AdminCourseMeta] Could not persist adminCourseMeta to Firestore:', err);
+      }
+    }
+  }
+
+  return localRecord;
+}
+
 
 

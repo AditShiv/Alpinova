@@ -307,9 +307,13 @@ export const AdminQuotaModal: React.FC<AdminQuotaModalProps> = ({
   const fbQuota = fbOverall?.today || createEmptyOverallToday();
   const editionProfile = FIRESTORE_EDITION_PROFILES[fbPlan.edition];
   const isBlaze = fbPlan.planTier === 'blaze';
+  const consoleDbId =
+    !firebaseConfig.firestoreDatabaseId || firebaseConfig.firestoreDatabaseId === '(default)'
+      ? '-default-'
+      : firebaseConfig.firestoreDatabaseId;
   const firestoreConsoleUrl = isBlaze
-    ? `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/usage`
-    : `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${firebaseConfig.firestoreDatabaseId}/data?openUpgradeDialog=true`;
+    ? `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${consoleDbId}/usage`
+    : `https://console.firebase.google.com/project/${firebaseConfig.projectId}/firestore/databases/${consoleDbId}/data?openUpgradeDialog=true`;
 
   const readPct = Math.min(
     100,
@@ -450,7 +454,12 @@ export const AdminQuotaModal: React.FC<AdminQuotaModalProps> = ({
                     <p className="text-xs text-slate-500">
                       {isBlaze ? 'Blaze (Pay-as-you-go)' : 'Spark (Free Tier)'} ·{' '}
                       {editionProfile.label} ·{' '}
-                      <span className="font-mono">{firebaseConfig.projectId}</span>
+                      <span className="font-mono">
+                        {firebaseConfig.projectId}
+                        {firebaseConfig.firestoreDatabaseId
+                          ? ` (${firebaseConfig.firestoreDatabaseId})`
+                          : ' ((default))'}
+                      </span>
                     </p>
                   </div>
                 </div>
@@ -716,7 +725,14 @@ export const AdminQuotaModal: React.FC<AdminQuotaModalProps> = ({
                   </div>
                 </div>
 
-                <p className="text-[10px] text-slate-500">{editionProfile.billingUnitNote}</p>
+                <p className="text-[10px] text-slate-500 leading-relaxed">
+                  {editionProfile.billingUnitNote}
+                  {fbPlan.edition === 'enterprise' && !isBlaze
+                    ? ' Large chapter documents count as multiple 4 KiB read units, and AI Studio Starter Tier databases share an AI Shared Quota in Firebase Console.'
+                    : fbPlan.edition === 'standard'
+                    ? ' Tracking is scoped to your active Standard Edition database so old Enterprise counts do not mix in.'
+                    : ''}
+                </p>
               </div>
 
               {/* Live Firestore Probe */}

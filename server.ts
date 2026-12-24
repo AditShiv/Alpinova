@@ -17,7 +17,7 @@ const __dirname = path.dirname(__filename);
 const ADMIN_EMAIL = 'adityashiva19912021@gmail.com';
 const firebaseConfigRaw = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
-) as { apiKey?: string; projectId?: string; oAuthClientId?: string };
+) as { apiKey?: string; projectId?: string; firestoreDatabaseId?: string; oAuthClientId?: string };
 
 async function verifyFirebaseBearerToken(
   authHeader: string | undefined
@@ -164,7 +164,12 @@ function saveAdminAiKeyConfig(next: AdminAiKeyConfig): void {
 let adminAiKeyConfig: AdminAiKeyConfig = loadAdminAiKeyConfig();
 
 // Cross-device, all-locations Firebase quota aggregation (zero Firestore quota cost)
-const FIREBASE_QUOTA_FILE = path.resolve(ADMIN_AI_KEY_DIR, 'firebase-quota-totals.json');
+const ACTIVE_FIREBASE_PROJECT_ID = String(firebaseConfigRaw.projectId || 'default').trim() || 'default';
+const SAFE_FIREBASE_PROJECT_ID = ACTIVE_FIREBASE_PROJECT_ID.replace(/[^a-zA-Z0-9_-]/g, '_');
+const FIREBASE_QUOTA_FILE = path.resolve(
+  ADMIN_AI_KEY_DIR,
+  `firebase-quota-totals-${SAFE_FIREBASE_PROJECT_ID}.json`
+);
 const MAX_QUOTA_HISTORY_DAYS = 14;
 const MAX_TRACKED_DEVICES_PER_DAY = 1000;
 
@@ -4099,11 +4104,15 @@ ${chapterContext}`;
 
     const nowMs = Date.now();
     const body = req.body && typeof req.body === 'object' ? (req.body as Record<string, unknown>) : {};
-    const reads = clampTelemetryInt(body.reads, 5000);
-    const writes = clampTelemetryInt(body.writes, 2000);
-    const deletes = clampTelemetryInt(body.deletes, 2000);
-    const listenerEvents = clampTelemetryInt(body.listenerEvents, 5000);
-    const cacheHits = clampTelemetryInt(body.cacheHits, 10000);
+    const incomingProjectId = typeof body.projectId === 'string' ? body.projectId.trim() : '';
+    if (incomingProjectId && incomingProjectId !== ACTIVE_FIREBASE_PROJECT_ID) {
+      return res.json({ ok: true, ignored: true, reason: 'different_project' });
+    }
+    const reads = clampTelemetryInt(body.reads, 50000);
+    const writes = clampTelemetryInt(body.writes, 20000);
+    const deletes = clampTelemetryInt(body.deletes, 20000);
+    const listenerEvents = clampTelemetryInt(body.listenerEvents, 50000);
+    const cacheHits = clampTelemetryInt(body.cacheHits, 50000);
     const quotaErrorsToday = clampTelemetryInt(body.quotaErrorsToday, 100);
     const force = body.force === true;
 
@@ -4182,6 +4191,8 @@ ${chapterContext}`;
       });
 
     return res.json({
+      projectId: ACTIVE_FIREBASE_PROJECT_ID,
+      firestoreDatabaseId: String(firebaseConfigRaw.firestoreDatabaseId || '(default)'),
       pacificDate: todayKey,
       today: {
         pacificDate: todayKey,
@@ -4374,6 +4385,7 @@ ${chapterContext}`;
     status: 'pending' | 'approved';
     createdAt: number;
     expiresAt: number;
+    deliveredAt?: number;
     failedLookups: number;
     googleIdToken?: string;
     googleAccessToken?: string;
@@ -4383,6 +4395,8 @@ ${chapterContext}`;
 
   const DEVICE_CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
   const DEVICE_PAIRING_TTL_MS = 5 * 60 * 1000;
+  const DEVICE_PAIRING_APPROVAL_GRACE_MS = 180 * 1000;
+  const DEVICE_PAIRING_DELIVERY_GRACE_MS = 60 * 1000;
   const DEVICE_PAIRING_MAX_SESSIONS = 1000;
   const pairingBySessionId = new Map<string, DevicePairingSession>();
   const pairingIdByCode = new Map<string, string>();
@@ -4425,7 +4439,10 @@ ${chapterContext}`;
   function pruneExpiredDevicePairings() {
     const now = Date.now();
     for (const [id, sess] of pairingBySessionId.entries()) {
-      if (now > sess.expiresAt) {
+      const deliveryExpired =
+        typeof sess.deliveredAt === 'number' &&
+        now > sess.deliveredAt + DEVICE_PAIRING_DELIVERY_GRACE_MS;
+      if (now > sess.expiresAt || deliveryExpired) {
         pairingBySessionId.delete(id);
         pairingIdByCode.delete(sess.code);
       }
@@ -4612,8 +4629,8 @@ ${chapterContext}`;
     session.googleAccessToken = googleAccessToken;
     session.approverEmail = authCheck.email;
     session.approverName = authCheck.displayName;
-    // Allow 90 seconds for the polling screen to pick up the one-time approval
-    session.expiresAt = Math.min(session.expiresAt + 60_000, Date.now() + 90_000);
+    // Allow 3 minutes for a backgrounded mobile app or slow connection to pick up the approval
+    session.expiresAt = Math.max(session.expiresAt, Date.now() + DEVICE_PAIRING_APPROVAL_GRACE_MS);
 
     return res.json({
       ok: true,
@@ -4629,26 +4646,36 @@ ${chapterContext}`;
 
     const session = sessionId ? pairingBySessionId.get(sessionId) : undefined;
     if (!session || !safeEqualHex(pollSecret, session.pollSecret)) {
-      return res.status(404).json({ status: 'expired', error: 'Session expired or not found.' });
+      return res.status(404).json({
+        status: 'expired',
+        reason: 'not_found',
+        error: 'Pairing session was lost or expired on the server. Please generate a fresh code.',
+      });
     }
 
-    if (Date.now() > session.expiresAt) {
+    const now = Date.now();
+    if (now > session.expiresAt) {
       pairingBySessionId.delete(session.sessionId);
       pairingIdByCode.delete(session.code);
-      return res.json({ status: 'expired' });
+      return res.json({
+        status: 'expired',
+        reason: 'expired',
+      });
     }
 
     if (session.status === 'approved' && session.googleIdToken) {
-      const payload = {
+      // Idempotent delivery window: keep readable by the same pollSecret for 60s
+      // (or until /ack is called) so dropped or overlapping mobile polls don't lose login.
+      if (!session.deliveredAt) {
+        session.deliveredAt = now;
+        session.expiresAt = Math.min(session.expiresAt, now + DEVICE_PAIRING_DELIVERY_GRACE_MS);
+      }
+      return res.json({
         status: 'approved' as const,
         googleIdToken: session.googleIdToken,
         googleAccessToken: session.googleAccessToken,
         approverEmail: session.approverEmail,
-      };
-      // One-time atomic consumption: immediately purge tokens from memory
-      pairingBySessionId.delete(session.sessionId);
-      pairingIdByCode.delete(session.code);
-      return res.json(payload);
+      });
     }
 
     return res.json({
@@ -4657,13 +4684,27 @@ ${chapterContext}`;
     });
   });
 
-  app.post('/api/device-login/cancel', (req, res) => {
+  app.post('/api/device-login/ack', (req, res) => {
     const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
     const pollSecret = typeof req.body?.pollSecret === 'string' ? req.body.pollSecret.trim() : '';
     const session = sessionId ? pairingBySessionId.get(sessionId) : undefined;
     if (session && safeEqualHex(pollSecret, session.pollSecret)) {
       pairingBySessionId.delete(session.sessionId);
       pairingIdByCode.delete(session.code);
+    }
+    return res.json({ ok: true });
+  });
+
+  app.post('/api/device-login/cancel', (req, res) => {
+    const sessionId = typeof req.body?.sessionId === 'string' ? req.body.sessionId.trim() : '';
+    const pollSecret = typeof req.body?.pollSecret === 'string' ? req.body.pollSecret.trim() : '';
+    const session = sessionId ? pairingBySessionId.get(sessionId) : undefined;
+    if (session && safeEqualHex(pollSecret, session.pollSecret)) {
+      // Never cancel an already-approved session during a transient UI unmount
+      if (session.status !== 'approved') {
+        pairingBySessionId.delete(session.sessionId);
+        pairingIdByCode.delete(session.code);
+      }
     }
     return res.json({ ok: true });
   });

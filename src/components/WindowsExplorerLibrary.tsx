@@ -35,9 +35,11 @@ import {
   Link2,
   Check,
   Lock,
+  Cpu,
 } from 'lucide-react';
+import { formatTranslatorModelName } from '../lib/chapterLanguage';
 import { getFolderRoleMeta } from '../lib/folderRoles';
-import { StudyCourse, StudyFolder, DifficultyLevel } from '../types/study';
+import { AdminCourseGenerationMeta, StudyCourse, StudyFolder, DifficultyLevel } from '../types/study';
 import { isDescendantFolder } from '../services/firestoreService';
 import { DiagonalCornerBanner, CompactCornerBannerTag } from './DiagonalCornerBanner';
 import {
@@ -54,6 +56,7 @@ export interface WindowsExplorerLibraryProps {
   folders: StudyFolder[];
   courses: StudyCourse[];
   isAdmin: boolean;
+  adminCourseMetaMap?: Record<string, AdminCourseGenerationMeta>;
   adminViewMode?: AdminLibraryViewMode;
   onChangeAdminViewMode?: (mode: AdminLibraryViewMode) => void;
   selectedCourseId: string | null;
@@ -108,6 +111,7 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
   folders,
   courses,
   isAdmin,
+  adminCourseMetaMap,
   adminViewMode = 'explorer',
   onChangeAdminViewMode,
   selectedCourseId,
@@ -1748,9 +1752,32 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                           <h3 className="font-display text-base font-bold text-slate-900 leading-snug mb-1">
                             {course.title}
                           </h3>
-                          <p className="text-xs text-slate-400 truncate mb-3">
+                          <p className="text-xs text-slate-400 truncate mb-2">
                             {course.sourceFileName}
                           </p>
+                          {isAdmin &&
+                            (() => {
+                              const meta = adminCourseMetaMap?.[course.id];
+                              const model = meta?.lastRegeneratedByModel || meta?.generatedByModel;
+                              if (!model) return null;
+                              return (
+                                <div className="mb-2.5">
+                                  <span
+                                    className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-mono font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md max-w-full truncate"
+                                    title={
+                                      meta?.lastRegeneratedByModel && meta?.generatedByModel
+                                        ? `Generated: ${formatTranslatorModelName(meta.generatedByModel)} · Regenerated: ${formatTranslatorModelName(meta.lastRegeneratedByModel)}`
+                                        : 'Admin only'
+                                    }
+                                  >
+                                    <Cpu className="w-2.5 h-2.5 shrink-0" />
+                                    <span className="truncate">
+                                      {meta?.lastRegeneratedByModel ? 'Regen' : 'Gen'}: {formatTranslatorModelName(model)}
+                                    </span>
+                                  </span>
+                                </div>
+                              );
+                            })()}
 
                           {/* Progress */}
                           <div className="space-y-1 mb-4">
@@ -1937,6 +1964,13 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                           </div>
                           <p className="text-[10px] text-slate-400 truncate">
                             {course.sourceFileName}
+                            {isAdmin &&
+                              (() => {
+                                const meta = adminCourseMetaMap?.[course.id];
+                                const model = meta?.lastRegeneratedByModel || meta?.generatedByModel;
+                                if (!model) return null;
+                                return ` · ${meta?.lastRegeneratedByModel ? 'Regen' : 'Gen'}: ${formatTranslatorModelName(model)}`;
+                              })()}
                           </p>
                         </div>
                       </div>
@@ -2040,6 +2074,17 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                                     </div>
                                     <p className="text-[10px] text-slate-400 font-mono">
                                       {course.sourceFileName}
+                                      {isAdmin &&
+                                        (() => {
+                                          const meta = adminCourseMetaMap?.[course.id];
+                                          const model = meta?.lastRegeneratedByModel || meta?.generatedByModel;
+                                          if (!model) return null;
+                                          return (
+                                            <span className="ml-1.5 text-indigo-700 font-semibold">
+                                              · {meta?.lastRegeneratedByModel ? 'Regen' : 'Gen'}: {formatTranslatorModelName(model)}
+                                            </span>
+                                          );
+                                        })()}
                                     </p>
                                   </div>
                                 </div>

@@ -36,7 +36,11 @@ interface PdfUploadModalProps {
     payload: GeneratedStudyPayload,
     sourceFileName: string,
     preferredSubject?: string,
-    isReleased?: boolean
+    isReleased?: boolean,
+    generationMeta?: {
+      modelUsed?: string;
+      thinkingLevel?: string;
+    }
   ) => Promise<void>;
 }
 
@@ -252,6 +256,7 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
 
       let completedData: GeneratedStudyPayload | null = null;
       let completedFileName = selectedFile?.name || textTitle.trim() || 'Study Source';
+      let completedModelUsed = preferredModel === 'auto' ? '' : preferredModel;
 
       if (contentType.includes('application/x-ndjson') && res.body) {
         const reader = res.body.getReader();
@@ -275,11 +280,17 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
               if (typeof event.percent === 'number') setProgressPercent(event.percent);
               if (typeof event.stage === 'string') setStageMessage(event.stage);
               if (typeof event.etaSeconds === 'number') setEtaSeconds(event.etaSeconds);
-              if (typeof event.model === 'string') setActiveModel(event.model);
+              if (typeof event.model === 'string') {
+                setActiveModel(event.model);
+                completedModelUsed = event.model;
+              }
               if (typeof event.fallbackActive === 'boolean') setFallbackActive(event.fallbackActive);
             } else if (event.type === 'complete') {
               completedData = event.data as GeneratedStudyPayload;
               completedFileName = event.sourceFileName || completedFileName;
+              if (typeof event.modelUsed === 'string' && event.modelUsed) {
+                completedModelUsed = event.modelUsed;
+              }
             } else if (event.type === 'error') {
               throw new Error(event.error || 'Model analysis failed.');
             }
@@ -291,6 +302,9 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
           if (event.type === 'complete') {
             completedData = event.data as GeneratedStudyPayload;
             completedFileName = event.sourceFileName || completedFileName;
+            if (typeof event.modelUsed === 'string' && event.modelUsed) {
+              completedModelUsed = event.modelUsed;
+            }
           } else if (event.type === 'error') {
             throw new Error(event.error || 'Model analysis failed.');
           }
@@ -299,11 +313,16 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
         const json = await res.json();
         completedData = json.data as GeneratedStudyPayload;
         completedFileName = json.sourceFileName || completedFileName;
+        if (typeof json.modelUsed === 'string' && json.modelUsed) {
+          completedModelUsed = json.modelUsed;
+        }
       }
 
       if (!completedData) {
         throw new Error('Synthesis ended before returning course data. Please try again.');
       }
+
+      const resolvedModelUsed = completedModelUsed || activeModel || undefined;
 
       setProgressPercent(97);
       setEtaSeconds(1);
@@ -312,7 +331,14 @@ export const PdfUploadModal: React.FC<PdfUploadModalProps> = ({
         completedData,
         completedFileName,
         targetFolder.trim() || undefined,
-        isReleased
+        isReleased,
+        {
+          modelUsed: resolvedModelUsed,
+          thinkingLevel:
+            resolvedModelUsed && isThinkingModel(resolvedModelUsed)
+              ? thinkingLevel
+              : undefined,
+        }
       );
 
       setProgressPercent(100);

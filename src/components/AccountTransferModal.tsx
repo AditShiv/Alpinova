@@ -196,16 +196,16 @@ export const AccountTransferModal: React.FC<AccountTransferModalProps> = ({
                 </p>
                 <p className="text-xs text-slate-600 leading-relaxed">
                   {isAdmin
-                    ? 'Export downloads a single .json bundle containing all curated chapters, your climb progress, quiz scores, SM-2 flashcards, XP, and streaks.'
+                    ? 'Exports a free .json backup directly from your app (no Blaze billing needed) containing all folders, chapters (with release/banner settings), published quizzes, custom quizzes, diagnostics, climb progress, flashcards, XP, and streaks.'
                     : 'Export downloads a single .json bundle containing your personal climb progress, quiz scores, SM-2 flashcards, playlists, XP, and streaks.'}
                 </p>
               </div>
 
               <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/50 space-y-2 text-xs text-emerald-950">
-                <p className="font-semibold text-emerald-900">Quick 3-Step Transfer:</p>
+                <p className="font-semibold text-emerald-900">Quick 3-Step Transfer (Free Plan Friendly):</p>
                 <ol className="list-decimal list-inside space-y-1 text-emerald-900/90">
-                  <li>While signed into your current account, click <strong>Download Backup File</strong> below.</li>
-                  <li>Sign out and sign in with Google using your target account.</li>
+                  <li>While signed into your current database/account, click <strong>Download Backup File</strong> below (reads from local cache first to save quota).</li>
+                  <li>Sign into your target account or new Firebase Standard database.</li>
                   <li>Open <strong>Settings → Transfer Data</strong>, switch to <strong>Import into New Account</strong>, and select the downloaded file.</li>
                 </ol>
               </div>
@@ -217,7 +217,7 @@ export const AccountTransferModal: React.FC<AccountTransferModalProps> = ({
                     <span>Backup Downloaded!</span>
                   </div>
                   <p className="text-xs text-emerald-800">
-                    Exported {exportDone.courses.length} chapter(s), {exportDone.flashcards.length} flashcard(s), and {exportDone.profile.totalXp} XP. You can now sign out and import this file into the new account.
+                    Exported {exportDone.folders?.length || 0} folder(s), {exportDone.courses.length} chapter(s), {(exportDone.sharedQuizzes?.length || 0) + (exportDone.customQuizzes?.length || 0)} quiz(zes), {exportDone.flashcards.length} flashcard(s), and {exportDone.profile.totalXp} XP.
                   </p>
                 </div>
               )}
@@ -337,8 +337,7 @@ export const AccountTransferModal: React.FC<AccountTransferModalProps> = ({
                         <span>Transfer Complete!</span>
                       </div>
                       <p>
-                        Imported {importSummary.coursesImported} chapter(s) and{' '}
-                        {importSummary.flashcardsImported} flashcard(s), and synced your XP &amp; streak.
+                        Imported {importSummary.foldersImported} folder(s), {importSummary.coursesImported} chapter(s), {importSummary.sharedQuizzesImported + importSummary.customQuizzesImported} quiz(zes), {importSummary.diagnosticsImported} diagnostic(s), and {importSummary.flashcardsImported} flashcard(s), and synced your XP &amp; streak.
                         {importSummary.coursesSkipped > 0
                           ? ` (${importSummary.coursesSkipped} duplicate chapter(s) skipped.)`
                           : ''}

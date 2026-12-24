@@ -152,6 +152,19 @@ export interface StudyCourse {
   updatedAt?: unknown;
 }
 
+export interface AdminCourseGenerationMeta {
+  courseId: string;
+  generatedByModel?: string;
+  generatedThinkingLevel?: string;
+  generatedAtMs?: number;
+  lastRegeneratedByModel?: string;
+  lastRegeneratedThinkingLevel?: string;
+  lastRegeneratedAtMs?: number;
+  lastRegeneratedLanguage?: string;
+  lastRegeneratedFallbackFrom?: string;
+  updatedAt?: unknown;
+}
+
 export interface Flashcard {
   id: string;
   uid: string;

@@ -17,8 +17,10 @@ export function isAndroidWebView(): boolean {
 }
 
 function getConfiguredOrigin(): string {
-  const envUrl = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
-  return envUrl || DEFAULT_HOSTED_ORIGIN;
+  const raw = String(import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/+$/, '');
+  if (!raw) return DEFAULT_HOSTED_ORIGIN;
+  if (/^https?:\/\//i.test(raw)) return raw;
+  return `https://${raw}`;
 }
 
 /**

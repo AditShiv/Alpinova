@@ -176,7 +176,7 @@ export const db = initializeFirestore(
         })
       : memoryLocalCache(),
   },
-  firebaseConfig.firestoreDatabaseId
+  firebaseConfig.firestoreDatabaseId || '(default)'
 );
 
 function getOrInitializeAuth() {

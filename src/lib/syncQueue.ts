@@ -32,9 +32,12 @@ import {
 } from './studyPerks';
 import { computeLevel, maxDateKey, mergeStreakDaysRespectingReset } from './streak';
 
+import firebaseConfig from '../../firebase-applet-config.json';
+
 export const SYNC_BATCH_INTERVAL_MS = 4000; // Coalesce rapid taps while flushing immediately on hide/close/online
 
-const PENDING_QUEUE_PREFIX = 'summitpath_pending_sync_v2_';
+const SAFE_SYNC_PROJECT_ID = String(firebaseConfig.projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+const PENDING_QUEUE_PREFIX = `summitpath_pending_sync_${SAFE_SYNC_PROJECT_ID}_v2_`;
 
 export interface PendingProfilePatch {
   displayName: string;

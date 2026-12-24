@@ -4,6 +4,7 @@ import {
   BookOpen,
   Check,
   ChevronRight,
+  Cpu,
   Eye,
   FileText,
   Folder,
@@ -26,8 +27,9 @@ import {
   getEffectiveBanner,
   useAutoBannerNow,
 } from '../lib/cornerBanners';
+import { formatTranslatorModelName } from '../lib/chapterLanguage';
 import { getFolderRoleMeta } from '../lib/folderRoles';
-import { StudyCourse, StudyFolder } from '../types/study';
+import { AdminCourseGenerationMeta, StudyCourse, StudyFolder } from '../types/study';
 import { CompactCornerBannerTag, DiagonalCornerBanner } from './DiagonalCornerBanner';
 import { useDeviceDisplayMode } from '../lib/deviceMode';
 import { useUiTheme } from '../lib/uiTheme';
@@ -38,6 +40,7 @@ export interface NormalLibraryViewProps {
   folders: StudyFolder[];
   courses: StudyCourse[];
   isAdmin: boolean;
+  adminCourseMetaMap?: Record<string, AdminCourseGenerationMeta>;
   adminViewMode?: AdminLibraryViewMode;
   onChangeAdminViewMode?: (mode: AdminLibraryViewMode) => void;
   selectedCourseId: string | null;
@@ -91,6 +94,7 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
   folders,
   courses,
   isAdmin,
+  adminCourseMetaMap,
   adminViewMode = 'normal',
   onChangeAdminViewMode,
   selectedCourseId,
@@ -404,7 +408,30 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
           <h3 className="font-display text-base font-bold text-slate-900 leading-snug mb-1">
             {course.title}
           </h3>
-          <p className="text-xs text-slate-400 truncate mb-4">{course.sourceFileName}</p>
+          <p className="text-xs text-slate-400 truncate mb-2">{course.sourceFileName}</p>
+          {isAdmin &&
+            (() => {
+              const meta = adminCourseMetaMap?.[course.id];
+              const model = meta?.lastRegeneratedByModel || meta?.generatedByModel;
+              if (!model) return null;
+              return (
+                <div className="mb-3">
+                  <span
+                    className="inline-flex items-center gap-1 px-2 py-0.5 text-[10px] font-mono font-semibold bg-indigo-50 text-indigo-800 border border-indigo-200 rounded-md max-w-full truncate"
+                    title={
+                      meta?.lastRegeneratedByModel && meta?.generatedByModel
+                        ? `Generated: ${formatTranslatorModelName(meta.generatedByModel)} · Regenerated: ${formatTranslatorModelName(meta.lastRegeneratedByModel)}`
+                        : 'Admin only'
+                    }
+                  >
+                    <Cpu className="w-2.5 h-2.5 shrink-0" />
+                    <span className="truncate">
+                      {meta?.lastRegeneratedByModel ? 'Regen' : 'Gen'}: {formatTranslatorModelName(model)}
+                    </span>
+                  </span>
+                </div>
+              );
+            })()}
 
           <div className="space-y-1.5 mb-4">
             <div className="flex items-center justify-between text-xs font-mono text-slate-500">

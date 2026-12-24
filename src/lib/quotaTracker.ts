@@ -1,3 +1,5 @@
+import firebaseConfig from '../../firebase-applet-config.json';
+
 export type FirebasePlanTier = 'spark' | 'blaze';
 export type FirestoreEdition = 'enterprise' | 'standard';
 
@@ -75,12 +77,16 @@ export interface FirebaseQuotaSnapshot {
   lastActivityAt: number | null;
 }
 
-const STORAGE_KEY = 'summitpath_firebase_quota_v1';
-const SUBSCRIPTION_STORAGE_KEY = 'alpinova_firebase_plan_v1';
+const SAFE_QUOTA_PROJECT_ID = String(firebaseConfig.projectId || 'default').replace(
+  /[^a-zA-Z0-9_-]/g,
+  '_'
+);
+const STORAGE_KEY = `summitpath_firebase_quota_${SAFE_QUOTA_PROJECT_ID}_v2`;
+const SUBSCRIPTION_STORAGE_KEY = `alpinova_firebase_plan_${SAFE_QUOTA_PROJECT_ID}_v2`;
 
 const DEFAULT_SUBSCRIPTION: FirebaseSubscriptionConfig = {
   planTier: 'spark',
-  edition: 'enterprise',
+  edition: 'standard',
   blazeMonthlyBudgetUsd: 10,
 };
 
@@ -174,7 +180,7 @@ function loadSubscriptionConfig(): FirebaseSubscriptionConfig {
     if (!raw) return { ...DEFAULT_SUBSCRIPTION };
     const parsed = JSON.parse(raw) as Partial<FirebaseSubscriptionConfig>;
     const planTier: FirebasePlanTier = parsed.planTier === 'blaze' ? 'blaze' : 'spark';
-    const edition: FirestoreEdition = parsed.edition === 'standard' ? 'standard' : 'enterprise';
+    const edition: FirestoreEdition = parsed.edition === 'enterprise' ? 'enterprise' : 'standard';
     const budget = Number(parsed.blazeMonthlyBudgetUsd);
     return {
       planTier,
@@ -260,7 +266,7 @@ export function subscribeFirebaseSubscriptionConfig(
   };
 }
 
-const PENDING_REPORT_KEY = 'alpinova_firebase_quota_pending_v1';
+const PENDING_REPORT_KEY = `alpinova_firebase_quota_pending_${SAFE_QUOTA_PROJECT_ID}_v2`;
 const DEVICE_ID_KEY = 'alpinova_device_telemetry_id_v1';
 
 interface PendingUsageDelta {
@@ -456,6 +462,7 @@ export async function flushFirebaseUsageTelemetry(
         },
         body: JSON.stringify({
           ...snapshot,
+          projectId: firebaseConfig.projectId || 'default',
           deviceId: getOrCreateDeviceTelemetryId(),
           force,
         }),

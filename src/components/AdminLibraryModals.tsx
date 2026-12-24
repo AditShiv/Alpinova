@@ -9,6 +9,7 @@ import {
   useCornerBannerPresets,
 } from '../lib/cornerBanners';
 import {
+  CHAPTER_GENERATION_MODEL_OPTIONS,
   CHAPTER_LANGUAGE_OPTIONS,
   ChapterLanguage,
   ChapterRegenerateModel,
@@ -16,7 +17,9 @@ import {
   ChapterRegenerateSourceMode,
   ChapterRegenerateThinkingLevel,
   ChapterTranslateProgress,
+  formatThinkingLevelLabel,
   formatTranslatorModelName,
+  isThinkingChapterModel,
   TRANSLATOR_PRIMARY_MODEL,
 } from '../lib/chapterLanguage';
 import { formatUserError } from '../lib/errorMessages';
@@ -25,7 +28,7 @@ import {
   normalizeFolderRole,
   STUDY_FOLDER_ROLES,
 } from '../lib/folderRoles';
-import { DifficultyLevel, StudyCourse, StudyFolderRole } from '../types/study';
+import { AdminCourseGenerationMeta, DifficultyLevel, StudyCourse, StudyFolderRole } from '../types/study';
 import { DiagonalCornerBanner } from './DiagonalCornerBanner';
 
 interface CornerBannerPickerProps {
@@ -168,6 +171,7 @@ const CornerBannerPicker: React.FC<CornerBannerPickerProps> = ({
 
 interface EditCourseModalProps {
   course: StudyCourse | null;
+  generationMeta?: AdminCourseGenerationMeta | null;
   availableFolders: string[];
   onClose: () => void;
   onSave: (
@@ -201,6 +205,13 @@ interface EditCourseModalProps {
     },
     onProgress?: (progress: ChapterRegenerateProgress) => void
   ) => Promise<{ course: StudyCourse; modelUsed: string; fallbackActive?: boolean; fallbackFrom?: string }>;
+  onSaveGenerationMeta?: (
+    course: StudyCourse,
+    meta: {
+      generatedByModel: string;
+      generatedThinkingLevel?: string;
+    }
+  ) => Promise<void>;
 }
 
 const REGENERATE_MODEL_OPTIONS: ReadonlyArray<{
@@ -234,11 +245,13 @@ const REGENERATE_THINKING_HYDROGEN: ReadonlyArray<{
 
 export const EditCourseModal: React.FC<EditCourseModalProps> = ({
   course,
+  generationMeta,
   availableFolders,
   onClose,
   onSave,
   onTranslate,
   onRegenerate,
+  onSaveGenerationMeta,
 }) => {
   const [title, setTitle] = useState('');
   const [subject, setSubject] = useState('');
@@ -275,6 +288,13 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
   const [regenActiveModel, setRegenActiveModel] = useState<string>('gemini-helium');
   const [regenFallbackFrom, setRegenFallbackFrom] = useState<string | null>(null);
   const [regenSuccess, setRegenSuccess] = useState<string | null>(null);
+
+  // Manual AI model assignment state (admin only, for unrecorded chapters)
+  const [editingMetaModel, setEditingMetaModel] = useState(false);
+  const [manualModelChoice, setManualModelChoice] = useState<string>('gemini-3-flash-preview');
+  const [manualThinkingChoice, setManualThinkingChoice] = useState<string>('medium');
+  const [savingMetaModel, setSavingMetaModel] = useState(false);
+  const [metaModelSuccess, setMetaModelSuccess] = useState<string | null>(null);
 
   const lastCourseIdRef = useRef<string | null>(null);
 
@@ -318,12 +338,41 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
       setRegenActiveModel('gemini-helium');
       setRegenFallbackFrom(null);
       setRegenSuccess(null);
+
+      setEditingMetaModel(false);
+      setManualModelChoice(generationMeta?.generatedByModel || 'gemini-3-flash-preview');
+      setManualThinkingChoice(generationMeta?.generatedThinkingLevel || 'medium');
+      setSavingMetaModel(false);
+      setMetaModelSuccess(null);
     }
-  }, [course]);
+  }, [course, generationMeta]);
 
   if (!course) return null;
 
-  const isBusy = saving || translating || regenerating;
+  const isBusy = saving || translating || regenerating || savingMetaModel;
+
+  async function handleSaveManualModel() {
+    if (!course || !onSaveGenerationMeta || !manualModelChoice) return;
+    setError(null);
+    setMetaModelSuccess(null);
+    setSavingMetaModel(true);
+    try {
+      await onSaveGenerationMeta(course, {
+        generatedByModel: manualModelChoice,
+        generatedThinkingLevel: isThinkingChapterModel(manualModelChoice)
+          ? manualThinkingChoice
+          : undefined,
+      });
+      setEditingMetaModel(false);
+      setMetaModelSuccess(
+        `Saved ${formatTranslatorModelName(manualModelChoice)} as the generation model.`
+      );
+    } catch (err: any) {
+      setError(formatUserError(err, 'Could not save AI model selection.'));
+    } finally {
+      setSavingMetaModel(false);
+    }
+  }
 
   function handleRegenPdfPick(file: File | undefined) {
     if (!file) return;
@@ -603,6 +652,174 @@ export const EditCourseModal: React.FC<EditCourseModalProps> = ({
                 ? 'Visible to all users in the library.'
                 : 'Hidden from all users. Only you can view and access this chapter.'}
             </p>
+          </div>
+
+          <div className="p-3.5 rounded-xl bg-indigo-50/70 border border-indigo-200/80 space-y-2.5">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-indigo-950">
+                <Cpu className="w-3.5 h-3.5 text-indigo-600" />
+                <span>AI Model History</span>
+              </span>
+              <div className="flex items-center gap-1.5">
+                {onSaveGenerationMeta &&
+                  (generationMeta?.generatedByModel || generationMeta?.lastRegeneratedByModel) &&
+                  !editingMetaModel && (
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => {
+                        setManualModelChoice(
+                          generationMeta?.generatedByModel || 'gemini-3-flash-preview'
+                        );
+                        setManualThinkingChoice(generationMeta?.generatedThinkingLevel || 'medium');
+                        setMetaModelSuccess(null);
+                        setEditingMetaModel(true);
+                      }}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white border border-indigo-200 text-[10px] font-semibold text-indigo-700 hover:bg-indigo-100/70 cursor-pointer disabled:opacity-50"
+                    >
+                      <Pencil className="w-2.5 h-2.5" />
+                      <span>{generationMeta?.generatedByModel ? 'Edit' : 'Set Generated'}</span>
+                    </button>
+                  )}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-white/90 border border-indigo-200 text-[10px] font-semibold text-indigo-800">
+                  <ShieldCheck className="w-3 h-3 shrink-0" />
+                  <span>Admin Only</span>
+                </span>
+              </div>
+            </div>
+
+            {generationMeta?.generatedByModel || generationMeta?.lastRegeneratedByModel ? (
+              <div className="space-y-1.5 text-[11px] text-slate-700">
+                {generationMeta.generatedByModel && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-indigo-100 rounded-lg px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-600">Generated by</span>
+                    <span className="font-mono font-semibold text-indigo-900 text-right">
+                      {formatTranslatorModelName(generationMeta.generatedByModel)}
+                      {generationMeta.generatedThinkingLevel
+                        ? ` · ${formatThinkingLevelLabel(generationMeta.generatedThinkingLevel)}`
+                        : ''}
+                      {generationMeta.generatedAtMs
+                        ? ` · ${new Date(generationMeta.generatedAtMs).toLocaleDateString()}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+                {generationMeta.lastRegeneratedByModel && (
+                  <div className="flex flex-wrap items-center justify-between gap-2 bg-white/80 border border-indigo-100 rounded-lg px-2.5 py-1.5">
+                    <span className="font-semibold text-slate-600">Last regenerated by</span>
+                    <span className="font-mono font-semibold text-emerald-800 text-right">
+                      {formatTranslatorModelName(generationMeta.lastRegeneratedByModel)}
+                      {generationMeta.lastRegeneratedThinkingLevel
+                        ? ` · ${formatThinkingLevelLabel(generationMeta.lastRegeneratedThinkingLevel)}`
+                        : ''}
+                      {generationMeta.lastRegeneratedLanguage
+                        ? ` · ${generationMeta.lastRegeneratedLanguage}`
+                        : ''}
+                      {generationMeta.lastRegeneratedFallbackFrom
+                        ? ` (fallback from ${formatTranslatorModelName(generationMeta.lastRegeneratedFallbackFrom)})`
+                        : ''}
+                      {generationMeta.lastRegeneratedAtMs
+                        ? ` · ${new Date(generationMeta.lastRegeneratedAtMs).toLocaleDateString()}`
+                        : ''}
+                    </span>
+                  </div>
+                )}
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-600">
+                Not recorded yet. Select the AI model that generated this chapter below to save it.
+              </p>
+            )}
+
+            {onSaveGenerationMeta &&
+              (editingMetaModel ||
+                (!generationMeta?.generatedByModel && !generationMeta?.lastRegeneratedByModel)) && (
+                <div className="rounded-lg bg-white border border-indigo-100 p-2.5 space-y-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                      <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                        Generated With Model
+                      </label>
+                      <select
+                        disabled={isBusy}
+                        value={manualModelChoice}
+                        onChange={(e) => {
+                          const next = e.target.value;
+                          setManualModelChoice(next);
+                          if (next === 'gemini-4-hydrogen' && manualThinkingChoice === 'minimal') {
+                            setManualThinkingChoice('medium');
+                          }
+                        }}
+                        className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+                      >
+                        {CHAPTER_GENERATION_MODEL_OPTIONS.map((opt) => (
+                          <option key={opt.id} value={opt.id}>
+                            {opt.label}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    {isThinkingChapterModel(manualModelChoice) && (
+                      <div>
+                        <label className="block text-[10px] font-semibold text-slate-600 mb-1">
+                          Thinking Depth (Optional)
+                        </label>
+                        <select
+                          disabled={isBusy}
+                          value={manualThinkingChoice}
+                          onChange={(e) => setManualThinkingChoice(e.target.value)}
+                          className="w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white"
+                        >
+                          <option value="">Not specified</option>
+                          {manualModelChoice === 'gemini-helium' && (
+                            <option value="minimal">Minimal</option>
+                          )}
+                          <option value="low">Low</option>
+                          <option value="medium">Medium</option>
+                          <option value="high">High</option>
+                          <option value="xhigh">X-High</option>
+                        </select>
+                      </div>
+                    )}
+                  </div>
+
+                  <div className="flex items-center justify-end gap-2">
+                    {editingMetaModel && (
+                      <button
+                        type="button"
+                        disabled={isBusy}
+                        onClick={() => setEditingMetaModel(false)}
+                        className="px-2.5 py-1.5 text-[11px] font-semibold text-slate-600 bg-slate-100 hover:bg-slate-200 rounded-lg cursor-pointer disabled:opacity-50"
+                      >
+                        Cancel
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={isBusy}
+                      onClick={() => void handleSaveManualModel()}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-[11px] font-semibold text-white bg-indigo-600 hover:bg-indigo-700 rounded-lg cursor-pointer disabled:opacity-50"
+                    >
+                      {savingMetaModel ? (
+                        <>
+                          <Loader2 className="w-3 h-3 animate-spin" />
+                          <span>Saving...</span>
+                        </>
+                      ) : (
+                        <span>Save Model</span>
+                      )}
+                    </button>
+                  </div>
+                </div>
+              )}
+
+            {metaModelSuccess && (
+              <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-700">
+                <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                <span>{metaModelSuccess}</span>
+              </div>
+            )}
           </div>
 
           <CornerBannerPicker

@@ -78,3 +78,37 @@ export function formatTranslatorModelName(model?: string): string {
   return labels[raw] || raw;
 }
 
+export function formatThinkingLevelLabel(level?: string): string {
+  const raw = String(level || '').trim().toLowerCase();
+  if (!raw) return '';
+  const labels: Record<string, string> = {
+    minimal: 'Minimal',
+    low: 'Low',
+    medium: 'Medium',
+    high: 'High',
+    xhigh: 'X-High',
+  };
+  return labels[raw] || raw;
+}
+
+export const CHAPTER_GENERATION_MODEL_OPTIONS: ReadonlyArray<{
+  id: string;
+  label: string;
+}> = [
+  { id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' },
+  { id: 'gemini-helium', label: 'Gemini Helium' },
+  { id: 'gemini-3-flash-preview', label: 'Gemini 3 Flash Preview' },
+  { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash' },
+  { id: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { id: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
+  { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { id: 'gemini-flash-latest', label: 'Gemini Flash Latest' },
+  { id: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash Lite' },
+  { id: 'gemini-3.1-flash-lite', label: 'Gemini 3.1 Flash Lite' },
+] as const;
+
+export function isThinkingChapterModel(modelId?: string): boolean {
+  const raw = String(modelId || '').trim();
+  return raw === 'gemini-4-hydrogen' || raw === 'gemini-helium';
+}
+

@@ -218,6 +218,7 @@ import {
   ensureUserFlashcardsForCourses,
   ensureUserProfile,
   evaluateAndUnlockChristmasQuests,
+  fetchAdminCourseMetaOnce,
   fetchChapterRequestsOnce,
   fetchContentReportsOnce,
   fetchLeaderboardOnce,
@@ -231,6 +232,7 @@ import {
   fetchUserProfileOnce,
   flushPendingSyncToFirestore,
   getSummitAchievementById,
+  loadAdminCourseMetaSnapshot,
   loadCourseDiagnosticsSnapshot,
   loadProfileSnapshotLocally,
   migrateAdminLegacyCourses,
@@ -268,9 +270,11 @@ import {
   updateChapterRequestStatus,
   updateDailyGoalXp,
   updateSharedCourseMetadata,
+  upsertAdminCourseMeta,
 } from './services/firestoreService';
 import {
   AccountRole,
+  AdminCourseGenerationMeta,
   AiContentTarget,
   ChapterRequest,
   ContentReport,
@@ -542,6 +546,7 @@ function WorkspaceApp({
   const [adminQuotaModalOpen, setAdminQuotaModalOpen] = useState(false);
   const [chapterRequests, setChapterRequests] = useState<ChapterRequest[]>([]);
   const [contentReports, setContentReports] = useState<ContentReport[]>([]);
+  const [adminCourseMetaMap, setAdminCourseMetaMap] = useState<Record<string, AdminCourseGenerationMeta>>({});
   const [courseDiagnostics, setCourseDiagnostics] = useState<Record<string, CourseDiagnostic>>({});
   const [isSyncingDiagnostics, setIsSyncingDiagnostics] = useState(false);
   const [reportAiTarget, setReportAiTarget] = useState<AiContentTarget | null>(null);
@@ -809,6 +814,7 @@ function WorkspaceApp({
     }
 
     if (
+      !coursesLoading &&
       deepLinkRefreshedRef.current !== pendingDeepLinkPath &&
       navigator.onLine !== false
     ) {
@@ -846,6 +852,7 @@ function WorkspaceApp({
   }, [
     authUser,
     roleVerified,
+    coursesLoading,
     profile?.role,
     pendingDeepLinkPath,
     visibleFolders,
@@ -1378,6 +1385,7 @@ function WorkspaceApp({
       setSummitAchievements([]);
       setChapterRequests([]);
       setContentReports([]);
+      setAdminCourseMetaMap({});
       setReportAiTarget(null);
       setEditAiTargetState(null);
       setSeenAchievementIds([]);
@@ -1580,6 +1588,12 @@ function WorkspaceApp({
           setSharedCourses((prev) => prev.filter((c) => c.id !== detail.courseId));
           setFlashcards((prev) => prev.filter((f) => f.courseId !== detail.courseId));
           setProgressMap((prev) => {
+            if (!prev[detail.courseId]) return prev;
+            const next = { ...prev };
+            delete next[detail.courseId];
+            return next;
+          });
+          setAdminCourseMetaMap((prev) => {
             if (!prev[detail.courseId]) return prev;
             const next = { ...prev };
             delete next[detail.courseId];
@@ -1807,13 +1821,13 @@ function WorkspaceApp({
 
       // 3. Initial fetch ONLY when IndexedDB snapshot is missing or past TTL; otherwise delta listeners only!
       const PROGRESS_TTL_MS = 12 * 60 * 60 * 1000;
-      const SHARED_QUIZZES_TTL_MS = 30 * 60 * 1000;
-      const SOCIAL_TTL_MS = 15 * 60 * 1000;
+      const SHARED_QUIZZES_TTL_MS = 60 * 60 * 1000;
+      const SOCIAL_TTL_MS = 45 * 60 * 1000;
 
-      let coursesCursorMs = coursesSnap?.maxUpdatedAtMs || 0;
-      let foldersCursorMs = foldersSnap?.maxUpdatedAtMs || 0;
-      let adminReqCursorMs = requestsSnap?.maxUpdatedAtMs || 0;
-      let adminReportsCursorMs = reportsSnap?.maxUpdatedAtMs || 0;
+      let coursesCursorMs = coursesSnap?.maxUpdatedAtMs || coursesSnap?.syncedAtMs || 0;
+      let foldersCursorMs = foldersSnap?.maxUpdatedAtMs || foldersSnap?.syncedAtMs || 0;
+      let adminReqCursorMs = requestsSnap?.maxUpdatedAtMs || requestsSnap?.syncedAtMs || 0;
+      let adminReportsCursorMs = reportsSnap?.maxUpdatedAtMs || reportsSnap?.syncedAtMs || 0;
 
       const backgroundTasks: Promise<unknown>[] = [];
       let latestAdminFolders: StudyFolder[] = initialHydratedFolders;
@@ -1996,6 +2010,19 @@ function WorkspaceApp({
         }
 
         if (isAdminAccount) {
+          backgroundTasks.push(
+            loadAdminCourseMetaSnapshot()
+              .then((cachedMeta) => {
+                if (active && Object.keys(cachedMeta).length > 0) {
+                  setAdminCourseMetaMap(cachedMeta);
+                }
+                return fetchAdminCourseMetaOnce(false);
+              })
+              .then((freshMeta) => {
+                if (active) setAdminCourseMetaMap(freshMeta);
+              })
+              .catch(() => {})
+          );
           if (!reportsSnap || reportsSnap.syncedAtMs === 0) {
             backgroundTasks.push(
               fetchContentReportsOnce(uid, true)
@@ -2083,7 +2110,7 @@ function WorkspaceApp({
     if (!uid) return;
     let active = true;
     let lastSyncAt = Date.now();
-    const MIN_REFRESH_INTERVAL_MS = 2 * 60 * 1000;
+    const MIN_REFRESH_INTERVAL_MS = 10 * 60 * 1000;
 
     const refreshProfileAcrossDevices = (force = false) => {
       if (!active || typeof navigator !== 'undefined' && navigator.onLine === false) return;
@@ -2470,6 +2497,7 @@ function WorkspaceApp({
         freshCustomQuizzes,
         freshRequests,
         freshReports,
+        freshAdminCourseMeta,
       ] = await Promise.all([
         currentRole === 'teacher' ? Promise.resolve(null) : fetchSharedFoldersOnce(isAdminAccount),
         fetchSharedCoursesOnce(isAdminAccount),
@@ -2486,6 +2514,7 @@ function WorkspaceApp({
         currentRole === 'teacher'
           ? Promise.resolve(null)
           : fetchContentReportsOnce(uid, isAdminAccount),
+        isAdminAccount ? fetchAdminCourseMetaOnce(true) : Promise.resolve(null),
       ]);
 
       if (freshProfile) {
@@ -2529,6 +2558,9 @@ function WorkspaceApp({
       }
       if (freshReports) {
         setContentReports(freshReports.items);
+      }
+      if (freshAdminCourseMeta) {
+        setAdminCourseMetaMap(freshAdminCourseMeta);
       }
 
       attachDeltaListeners(
@@ -2734,7 +2766,11 @@ function WorkspaceApp({
     payload: GeneratedStudyPayload,
     sourceFileName: string,
     preferredSubject?: string,
-    isReleased = true
+    isReleased = true,
+    generationMeta?: {
+      modelUsed?: string;
+      thinkingLevel?: string;
+    }
   ) {
     if (!authUser || !isAdmin) {
       throw new Error('Curator permission is required to publish new chapters.');
@@ -2747,6 +2783,19 @@ function WorkspaceApp({
       uploadPrefilledFolderId,
       isReleased
     );
+    if (generationMeta?.modelUsed) {
+      const savedMeta = await upsertAdminCourseMeta(newId, {
+        generatedByModel: generationMeta.modelUsed,
+        generatedThinkingLevel: generationMeta.thinkingLevel,
+        generatedAtMs: Date.now(),
+      });
+      if (savedMeta) {
+        setAdminCourseMetaMap((prev) => ({
+          ...prev,
+          [newId]: savedMeta,
+        }));
+      }
+    }
     if (fulfillingRequestId) {
       try {
         await updateChapterRequestStatus(
@@ -2787,6 +2836,32 @@ function WorkspaceApp({
       throw new Error('Curator permission is required to edit chapters.');
     }
     await updateSharedCourseMetadata(authUser.uid, course, updates);
+  }
+
+  async function handleSaveCourseGenerationMeta(
+    course: StudyCourse,
+    meta: {
+      generatedByModel: string;
+      generatedThinkingLevel?: string;
+    }
+  ) {
+    if (!authUser || !isAdmin) {
+      throw new Error('Curator permission is required to set chapter AI model metadata.');
+    }
+    const existing = adminCourseMetaMap[course.id];
+    const savedMeta = await upsertAdminCourseMeta(course.id, {
+      generatedByModel: meta.generatedByModel,
+      ...(meta.generatedThinkingLevel
+        ? { generatedThinkingLevel: meta.generatedThinkingLevel }
+        : {}),
+      generatedAtMs: existing?.generatedAtMs || Date.now(),
+    });
+    if (savedMeta) {
+      setAdminCourseMetaMap((prev) => ({
+        ...prev,
+        [course.id]: savedMeta,
+      }));
+    }
   }
 
   async function handleTranslateCourse(
@@ -3073,6 +3148,20 @@ function WorkspaceApp({
     const savedCourse = await saveRegeneratedSharedCourseContent(course, regeneratedPayload, {
       sourceFileName: updatedSourceFileName,
     });
+
+    const savedMeta = await upsertAdminCourseMeta(course.id, {
+      lastRegeneratedByModel: modelUsed,
+      lastRegeneratedThinkingLevel: options.thinkingLevel,
+      lastRegeneratedAtMs: Date.now(),
+      lastRegeneratedLanguage: options.language,
+      ...(fallbackActive && fallbackFrom ? { lastRegeneratedFallbackFrom: fallbackFrom } : {}),
+    });
+    if (savedMeta) {
+      setAdminCourseMetaMap((prev) => ({
+        ...prev,
+        [course.id]: savedMeta,
+      }));
+    }
 
     setSharedCourses((prev) =>
       prev.map((c) => (c.id === savedCourse.id ? savedCourse : c))
@@ -3999,6 +4088,7 @@ function WorkspaceApp({
                 folders={visibleFolders}
                 courses={courses}
                 isAdmin={isAdmin}
+                adminCourseMetaMap={isAdmin ? adminCourseMetaMap : undefined}
                 christmasActive={isChristmasActive}
                 adminViewMode={adminExplorerMode}
                 onChangeAdminViewMode={handleChangeAdminExplorerMode}
@@ -4098,6 +4188,7 @@ function WorkspaceApp({
                 folders={visibleFolders}
                 courses={courses}
                 isAdmin={isAdmin}
+                adminCourseMetaMap={isAdmin ? adminCourseMetaMap : undefined}
                 christmasActive={isChristmasActive}
                 adminViewMode={adminExplorerMode}
                 onChangeAdminViewMode={handleChangeAdminExplorerMode}
@@ -4179,6 +4270,7 @@ function WorkspaceApp({
               course={selectedCourse}
               profile={effectiveProfile}
               isAdmin={isAdmin}
+              generationMeta={isAdmin ? adminCourseMetaMap[selectedCourse.id] : undefined}
               onActivateDoubleRations={handleActivateDoubleRations}
               onConsumeCompassClue={handleConsumeCompassClue}
               onSaveQuizScore={handleSaveQuizScore}
@@ -4959,11 +5051,13 @@ function WorkspaceApp({
 
           <EditCourseModal
             course={editingCourse}
+            generationMeta={editingCourse ? adminCourseMetaMap[editingCourse.id] : undefined}
             availableFolders={availableFolderNames}
             onClose={() => setEditingCourse(null)}
             onSave={handleSaveCourseEdits}
             onTranslate={handleTranslateCourse}
             onRegenerate={handleRegenerateCourse}
+            onSaveGenerationMeta={handleSaveCourseGenerationMeta}
           />
 
           <FolderEditModal

@@ -533,6 +533,25 @@ service cloud.firestore {
       && data.updatedAt is timestamp;
     }
 
+    function isValidAdminCourseMeta(data, courseId) {
+      return data.keys().hasAll(['courseId', 'updatedAt'])
+      && data.keys().hasOnly([
+        'courseId', 'generatedByModel', 'generatedThinkingLevel', 'generatedAtMs',
+        'lastRegeneratedByModel', 'lastRegeneratedThinkingLevel', 'lastRegeneratedAtMs',
+        'lastRegeneratedLanguage', 'lastRegeneratedFallbackFrom', 'updatedAt'
+      ])
+      && data.courseId is string && data.courseId == courseId && isValidId(data.courseId)
+      && (!('generatedByModel' in data) || (data.generatedByModel is string && data.generatedByModel.size() <= 100))
+      && (!('generatedThinkingLevel' in data) || (data.generatedThinkingLevel is string && data.generatedThinkingLevel.size() <= 24))
+      && (!('generatedAtMs' in data) || isNonNegNumber(data.generatedAtMs))
+      && (!('lastRegeneratedByModel' in data) || (data.lastRegeneratedByModel is string && data.lastRegeneratedByModel.size() <= 100))
+      && (!('lastRegeneratedThinkingLevel' in data) || (data.lastRegeneratedThinkingLevel is string && data.lastRegeneratedThinkingLevel.size() <= 24))
+      && (!('lastRegeneratedAtMs' in data) || isNonNegNumber(data.lastRegeneratedAtMs))
+      && (!('lastRegeneratedLanguage' in data) || (data.lastRegeneratedLanguage is string && data.lastRegeneratedLanguage.size() <= 32))
+      && (!('lastRegeneratedFallbackFrom' in data) || (data.lastRegeneratedFallbackFrom is string && data.lastRegeneratedFallbackFrom.size() <= 100))
+      && data.updatedAt is timestamp;
+    }
+
     function isValidCourseProgress(data, userId, courseId) {
       return data.keys().hasAll([
         'courseId', 'uid', 'completedLessonIds', 'practiceQuizBestScore',
@@ -808,6 +827,22 @@ service cloud.firestore {
             'bannerText', 'bannerColor', 'isReleased', 'updatedAt'
           ])
         );
+      allow delete: if isValidId(courseId) && isAdmin();
+    }
+
+    // 0C. Admin-Only Course AI Generation Metadata (Strictly hidden from students & teachers)
+    match /adminCourseMeta/{courseId} {
+      allow get: if isValidId(courseId) && isAdmin();
+      allow list: if isAdmin();
+      allow create: if isValidId(courseId)
+        && isAdmin()
+        && isValidAdminCourseMeta(incoming(), courseId)
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(courseId)
+        && isAdmin()
+        && isValidAdminCourseMeta(incoming(), courseId)
+        && incoming().courseId == existing().courseId
+        && incoming().updatedAt == request.time;
       allow delete: if isValidId(courseId) && isAdmin();
     }
 

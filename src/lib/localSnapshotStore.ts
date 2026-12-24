@@ -5,7 +5,10 @@
  * redundant Firestore reads.
  */
 
-const DB_NAME = 'summitpath_snapshots_v1';
+import firebaseConfig from '../../firebase-applet-config.json';
+
+const SAFE_PROJECT_ID = String(firebaseConfig.projectId || 'default').replace(/[^a-zA-Z0-9_-]/g, '_');
+const DB_NAME = `summitpath_snapshots_${SAFE_PROJECT_ID}_v1`;
 const DB_VERSION = 1;
 const STORE_NAME = 'snapshots';
 
@@ -241,6 +244,7 @@ export const SNAPSHOT_KEYS = {
   summitAchievements: 'summit_achievements_v1',
   adminRequests: 'admin_chapter_requests_v1',
   adminContentReports: 'admin_content_reports_v1',
+  adminCourseMeta: 'admin_course_meta_v1',
   userProfile: (uid: string) => `user_${uid}_profile_v1`,
   userProgress: (uid: string) => `user_${uid}_progress_v1`,
   userFlashcards: (uid: string) => `user_${uid}_flashcards_v1`,

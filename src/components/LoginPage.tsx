@@ -47,6 +47,54 @@ interface ActivePairingSession {
 }
 
 const SANCTUARY_IMG = '/src/assets/images/login_library_sanctuary_1795509105717.jpg';
+const PAIRING_STORAGE_KEY = 'alpinova_active_device_pairing_v1';
+
+interface StoredPairingState {
+  mode: DeviceLoginMode;
+  role: AccountRole;
+  session: ActivePairingSession;
+}
+
+function loadStoredPairingState(): StoredPairingState | null {
+  if (typeof window === 'undefined' || !window.localStorage) return null;
+  try {
+    const raw = window.localStorage.getItem(PAIRING_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<StoredPairingState>;
+    const sess = parsed?.session;
+    if (
+      !sess ||
+      typeof sess.sessionId !== 'string' ||
+      typeof sess.pollSecret !== 'string' ||
+      typeof sess.code !== 'string' ||
+      typeof sess.expiresAt !== 'number' ||
+      Date.now() >= sess.expiresAt - 5000
+    ) {
+      window.localStorage.removeItem(PAIRING_STORAGE_KEY);
+      return null;
+    }
+    return {
+      mode: parsed.mode === 'qr' ? 'qr' : 'code',
+      role: parsed.role === 'teacher' ? 'teacher' : 'student',
+      session: sess,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function saveStoredPairingState(state: StoredPairingState | null): void {
+  if (typeof window === 'undefined' || !window.localStorage) return;
+  try {
+    if (!state || state.mode === 'none') {
+      window.localStorage.removeItem(PAIRING_STORAGE_KEY);
+    } else {
+      window.localStorage.setItem(PAIRING_STORAGE_KEY, JSON.stringify(state));
+    }
+  } catch {
+    // ignore storage errors
+  }
+}
 
 export const LoginPage: React.FC<LoginPageProps> = ({
   onBack,
@@ -59,25 +107,80 @@ export const LoginPage: React.FC<LoginPageProps> = ({
 }) => {
   const uiTheme = useUiTheme();
   const isNewUi = uiTheme === 'new';
-  const [selectedRole, setSelectedRole] = useState<AccountRole>('student');
+  const [restoredPairing] = useState<StoredPairingState | null>(() =>
+    initialDeviceLoginMode === 'none' ? loadStoredPairingState() : null
+  );
+  const [selectedRole, setSelectedRole] = useState<AccountRole>(
+    restoredPairing?.role || 'student'
+  );
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [imgError, setImgError] = useState(false);
 
-  const [deviceLoginMode, setDeviceLoginMode] = useState<DeviceLoginMode>(initialDeviceLoginMode);
-  const [pairingSession, setPairingSession] = useState<ActivePairingSession | null>(null);
+  const [deviceLoginMode, setDeviceLoginMode] = useState<DeviceLoginMode>(
+    initialDeviceLoginMode !== 'none'
+      ? initialDeviceLoginMode
+      : restoredPairing?.mode || 'none'
+  );
+  const [pairingSession, setPairingSession] = useState<ActivePairingSession | null>(
+    initialDeviceLoginMode === 'none' ? restoredPairing?.session || null : null
+  );
   const [pairingLoading, setPairingLoading] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
   const [pairingRemainingSecs, setPairingRemainingSecs] = useState<number>(0);
   const [copiedTarget, setCopiedTarget] = useState<'code' | 'link' | null>(null);
-  const pairingRef = useRef<ActivePairingSession | null>(null);
+  const pairingRef = useRef<ActivePairingSession | null>(pairingSession);
+  const loadingRef = useRef(false);
+  const selectedRoleRef = useRef<AccountRole>(selectedRole);
+  const onClearExternalErrorRef = useRef(onClearExternalError);
+  const onSelectLoginRoleRef = useRef(onSelectLoginRole);
 
   useEffect(() => {
     pairingRef.current = pairingSession;
-  }, [pairingSession]);
+    if (pairingSession && deviceLoginMode !== 'none') {
+      saveStoredPairingState({
+        mode: deviceLoginMode,
+        role: selectedRole,
+        session: pairingSession,
+      });
+    } else if (deviceLoginMode === 'none' || !pairingSession) {
+      saveStoredPairingState(null);
+    }
+  }, [pairingSession, deviceLoginMode, selectedRole]);
 
   useEffect(() => {
-    setDeviceLoginMode(initialDeviceLoginMode);
+    if (!pairingSession || deviceLoginMode !== 'qr' || qrDataUrl) return;
+    const origin = getPublicWebOrigin();
+    const qrFullUrl = `${origin}${pairingSession.qrPath}`;
+    void QRCode.toDataURL(qrFullUrl, {
+      width: 220,
+      margin: 2,
+      color: { dark: '#0f172a', light: '#ffffff' },
+    })
+      .then((dataUrl) => setQrDataUrl(dataUrl))
+      .catch(() => {});
+  }, [pairingSession, deviceLoginMode, qrDataUrl]);
+
+  useEffect(() => {
+    loadingRef.current = loading;
+  }, [loading]);
+
+  useEffect(() => {
+    selectedRoleRef.current = selectedRole;
+  }, [selectedRole]);
+
+  useEffect(() => {
+    onClearExternalErrorRef.current = onClearExternalError;
+  }, [onClearExternalError]);
+
+  useEffect(() => {
+    onSelectLoginRoleRef.current = onSelectLoginRole;
+  }, [onSelectLoginRole]);
+
+  useEffect(() => {
+    if (initialDeviceLoginMode !== 'none') {
+      setDeviceLoginMode(initialDeviceLoginMode);
+    }
   }, [initialDeviceLoginMode]);
 
   useEffect(() => {
@@ -99,16 +202,28 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     }).catch(() => {});
   }, []);
 
+  const ackPairingSession = useCallback((sess: ActivePairingSession) => {
+    saveStoredPairingState(null);
+    void fetch(resolveApiUrl('/api/device-login/ack'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        sessionId: sess.sessionId,
+        pollSecret: sess.pollSecret,
+      }),
+    }).catch(() => {});
+  }, []);
+
   const createPairingSession = useCallback(async () => {
     setPairingLoading(true);
     setError(null);
-    onClearExternalError?.();
+    onClearExternalErrorRef.current?.();
     try {
       cancelPairingSession(pairingRef.current);
       const res = await fetch(resolveApiUrl('/api/device-login/create'), {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ requestedRole: selectedRole }),
+        body: JSON.stringify({ requestedRole: selectedRoleRef.current }),
       });
       const contentType = res.headers.get('content-type') || '';
       const data = contentType.includes('application/json') ? await res.json().catch(() => ({})) : {};
@@ -149,12 +264,13 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     } finally {
       setPairingLoading(false);
     }
-  }, [selectedRole, cancelPairingSession, onClearExternalError]);
+  }, [cancelPairingSession]);
 
   useEffect(() => {
     if (deviceLoginMode === 'none') {
       if (pairingRef.current) {
         cancelPairingSession(pairingRef.current);
+        saveStoredPairingState(null);
         setPairingSession(null);
         setQrDataUrl(null);
       }
@@ -164,14 +280,6 @@ export const LoginPage: React.FC<LoginPageProps> = ({
       void createPairingSession();
     }
   }, [deviceLoginMode, createPairingSession, cancelPairingSession]);
-
-  useEffect(() => {
-    return () => {
-      if (pairingRef.current) {
-        cancelPairingSession(pairingRef.current);
-      }
-    };
-  }, [cancelPairingSession]);
 
   useEffect(() => {
     if (!pairingSession || deviceLoginMode === 'none') return;
@@ -184,8 +292,21 @@ export const LoginPage: React.FC<LoginPageProps> = ({
     const countdownTimer = window.setInterval(updateCountdown, 1000);
 
     let cancelled = false;
-    const pollTimer = window.setInterval(async () => {
-      if (cancelled || loading) return;
+    let pollTimeout: number | null = null;
+    let inFlight = false;
+    let consecutiveMisses = 0;
+
+    const scheduleNext = (delayMs: number) => {
+      if (cancelled) return;
+      if (pollTimeout !== null) window.clearTimeout(pollTimeout);
+      pollTimeout = window.setTimeout(() => {
+        void runPoll();
+      }, delayMs);
+    };
+
+    const runPoll = async () => {
+      if (cancelled || inFlight || loadingRef.current) return;
+      inFlight = true;
       try {
         const res = await fetch(resolveApiUrl('/api/device-login/poll'), {
           method: 'POST',
@@ -199,33 +320,67 @@ export const LoginPage: React.FC<LoginPageProps> = ({
         if (cancelled) return;
 
         if (data?.status === 'approved' && data?.googleIdToken) {
+          consecutiveMisses = 0;
           setLoading(true);
-          onSelectLoginRole(selectedRole);
+          loadingRef.current = true;
+          onSelectLoginRoleRef.current(selectedRoleRef.current);
           try {
             await signInWithGoogleCredential(data.googleIdToken, data.googleAccessToken);
+            ackPairingSession(pairingSession);
             setPairingSession(null);
             setQrDataUrl(null);
+            return;
           } catch (err: any) {
             setError(
               formatUserError(err, 'Could not complete sign-in from the other device. Please try again.')
             );
             setLoading(false);
+            loadingRef.current = false;
+            return;
           }
-        } else if (data?.status === 'expired' || res.status === 404) {
-          setPairingSession(null);
-          setQrDataUrl(null);
         }
+
+        if (data?.status === 'expired' || res.status === 404) {
+          consecutiveMisses += 1;
+          if (consecutiveMisses >= 2 || data?.reason === 'expired') {
+            setPairingSession(null);
+            setQrDataUrl(null);
+            setError(
+              data?.reason === 'not_found'
+                ? 'Your login session reset on the server before this device finished signing in. Tap Generate Fresh Code and try again.'
+                : 'This login code expired. Tap Generate Fresh Code and try again.'
+            );
+            return;
+          }
+          scheduleNext(1000);
+          return;
+        }
+
+        consecutiveMisses = 0;
+        scheduleNext(2000);
       } catch {
-        // Ignore transient network poll hiccups
+        // Ignore transient network poll hiccups and retry smoothly
+        scheduleNext(2500);
+      } finally {
+        inFlight = false;
       }
-    }, 2000);
+    };
+
+    const handleVisibilityChange = () => {
+      if (document.visibilityState === 'visible' && !cancelled && !inFlight && !loadingRef.current) {
+        void runPoll();
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+    scheduleNext(1500);
 
     return () => {
       cancelled = true;
       window.clearInterval(countdownTimer);
-      window.clearInterval(pollTimer);
+      if (pollTimeout !== null) window.clearTimeout(pollTimeout);
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
     };
-  }, [pairingSession, deviceLoginMode, loading, selectedRole, onSelectLoginRole]);
+  }, [pairingSession, deviceLoginMode, ackPairingSession]);
 
   const isAndroidWebView = detectAndroidWebView();
 

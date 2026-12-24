@@ -1929,8 +1929,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
         </section>
       )}
 
-      {/* Transfer & Backup Data (hidden from all users including admin; preserved safely for future re-enable) */}
-      {SHOW_ACCOUNT_BACKUP_OPTION && (
+      {/* Transfer & Backup Data (visible to admin only unless SHOW_ACCOUNT_BACKUP_OPTION is enabled) */}
+      {(isAdmin || SHOW_ACCOUNT_BACKUP_OPTION) && (
         <section className="bg-white border border-slate-200 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div className="space-y-1">
             <div className="flex items-center gap-2 text-sm font-semibold text-slate-900">
@@ -1939,7 +1939,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
             </div>
             <p className="text-xs text-slate-600 max-w-xl leading-relaxed">
               {isAdmin
-                ? 'Export all curated chapters, personal climb progress, flashcards, XP, and streaks to a backup file—or restore a backup.'
+                ? 'Export all folders, chapters, quizzes, diagnostics, climb progress, flashcards, XP, and streaks to a free .json backup file—or restore a backup.'
                 : 'Export your personal climb progress, flashcards, playlists, XP, and streaks to a backup file—or restore your personal progress into another Google account.'}
             </p>
           </div>

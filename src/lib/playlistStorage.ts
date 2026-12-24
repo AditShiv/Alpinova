@@ -9,6 +9,7 @@ import {
   where,
 } from 'firebase/firestore';
 import { db } from './firebase';
+import { trackFirestoreOp } from './quotaTracker';
 
 export interface FavoriteTrack {
   id: string;
@@ -98,6 +99,7 @@ export async function toggleFavoriteTrack(
       try {
         const songRef = doc(db, 'users', uid, 'favoriteSongs', safeId);
         await deleteDoc(songRef);
+        trackFirestoreOp('deletes', 1);
       } catch (err) {
         console.warn('Could not sync favorite removal to cloud:', err);
       }
@@ -142,6 +144,7 @@ export async function toggleFavoriteTrack(
         if (newTrack.artworkUrl) payload.artworkUrl = newTrack.artworkUrl;
         if (newTrack.externalUrl) payload.externalUrl = newTrack.externalUrl;
         await setDoc(songRef, payload);
+        trackFirestoreOp('writes', 2);
       } catch (err) {
         console.warn('Could not sync favorite to cloud:', err);
       }
@@ -160,6 +163,7 @@ export async function removeFavoriteTrack(songId: string, uid?: string): Promise
     try {
       const songRef = doc(db, 'users', uid, 'favoriteSongs', safeId);
       await deleteDoc(songRef);
+      trackFirestoreOp('deletes', 1);
     } catch (err) {
       console.warn('Could not remove favorite in cloud:', err);
     }
@@ -175,6 +179,9 @@ export async function clearAllFavorites(uid?: string): Promise<void> {
       await Promise.all(
         current.map((t) => deleteDoc(doc(db, 'users', uid, 'favoriteSongs', t.id)))
       );
+      if (current.length > 0) {
+        trackFirestoreOp('deletes', current.length);
+      }
     } catch (err) {
       console.warn('Could not clear cloud favorites:', err);
     }
@@ -211,6 +218,7 @@ export function subscribeFavorites(
     const colRef = collection(db, 'users', uid, 'favoriteSongs');
     getDocs(query(colRef, where('uid', '==', uid)))
       .then((snap) => {
+        trackFirestoreOp(snap.metadata.fromCache ? 'cacheHits' : 'reads', Math.max(1, snap.size));
         if (cancelled || snap.empty) return;
         const cloudTracks: FavoriteTrack[] = snap.docs.map((docSnap) => {
           const d = docSnap.data();
