@@ -255,6 +255,8 @@ export interface UserProfile {
   christmasCampsCompleted?: string[];
   christmasChaptersCompleted?: string[];
   christmasLearningSeconds?: number;
+  newYearCampsCompleted?: string[];
+  newYearXpEarned?: number;
   newYear2027Claimed?: boolean;
   newYear2027ClaimedAt?: unknown;
   createdAt?: unknown;

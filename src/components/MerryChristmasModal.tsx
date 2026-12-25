@@ -237,7 +237,7 @@ export const MerryChristmasModal: React.FC<MerryChristmasModalProps> = ({
               Wishing you warmth, joy, and bright breakthroughs as you climb your study peaks this holiday season!
             </p>
             <p className="text-xs font-mono text-amber-200/90">
-              Limited-time Christmas suits &amp; accessories are live in the Shop until Dec 27, 6:00 PM IST.
+              Limited-time Christmas suits &amp; accessories are live in the Shop from Dec 20 until Dec 27.
             </p>
           </div>
 

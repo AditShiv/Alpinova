@@ -36,7 +36,13 @@ import {
   OwlCosmeticId,
   sanitizeEquippedMascotGear,
 } from '../lib/mascotCosmetics';
-import { isNewYear2027Unlocked, NEW_YEAR_2027_SUIT_ID } from '../lib/newYear2027';
+import {
+  getNewYearSeasonCountdown,
+  getNewYearSuitQuestProgress,
+  isNewYear2027Unlocked,
+  NEW_YEAR_2027_SUIT_ID,
+  useNewYearSeasonActive,
+} from '../lib/newYear2027';
 import {
   activateDoubleRations,
   buyMascotCosmetic,
@@ -81,7 +87,10 @@ import { getLeagueById, normalizeLeagueId } from '../lib/leagues';
 import { useDeviceDisplayMode } from '../lib/deviceMode';
 import { useUiTheme } from '../lib/uiTheme';
 import { AnimatedScholarOwl } from './MascotOllie';
-import { ChristmasSectionLightsFrame } from './ChristmasAtmosphere';
+import {
+  ChristmasSectionLightsFrame,
+  NewYearSectionBuntingFrame,
+} from './ChristmasAtmosphere';
 import { UserAvatar } from './UserAvatar';
 import {
   ClimberTitleTag,
@@ -159,6 +168,10 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const [christmasCountdown, setChristmasCountdown] = useState(() =>
     getChristmasPromoCountdown()
   );
+  const newYearSeasonActive = useNewYearSeasonActive();
+  const [newYearCountdown, setNewYearCountdown] = useState(() =>
+    getNewYearSeasonCountdown()
+  );
   const [buyingChristmasId, setBuyingChristmasId] = useState<ChristmasCosmeticId | null>(null);
   const [equippingChristmasAvatarId, setEquippingChristmasAvatarId] = useState<string | null>(null);
   const [previewChristmasAvatar, setPreviewChristmasAvatar] = useState<{
@@ -230,6 +243,15 @@ export const ShopView: React.FC<ShopViewProps> = ({
     return () => window.clearInterval(id);
   }, [christmasSeasonActive]);
 
+  useEffect(() => {
+    if (!newYearSeasonActive) return;
+    setNewYearCountdown(getNewYearSeasonCountdown());
+    const id = window.setInterval(() => {
+      setNewYearCountdown(getNewYearSeasonCountdown());
+    }, 1000);
+    return () => window.clearInterval(id);
+  }, [newYearSeasonActive]);
+
   const currentCoins =
     typeof profile.coins === 'number' && Number.isFinite(profile.coins)
       ? Math.max(0, Math.round(profile.coins))
@@ -298,6 +320,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
   const hasNewYearSuit = Boolean(unlockedCosmetics.includes(NEW_YEAR_2027_SUIT_ID));
   const isWearingNewYearSuit = profile.avatar?.outfit === NEW_YEAR_2027_SUIT_ID;
   const newYearUnlocked = isNewYear2027Unlocked();
+  const newYearQuestProgress = getNewYearSuitQuestProgress(profile);
 
   const doubleRationsStatus = useDoubleRationsStatus(profile);
   const compassClueCount = sanitizeCompassClueCount(profile.compassClueCount);
@@ -680,7 +703,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
         )}
       </div>
 
-      {/* Limited-Time Christmas Collection (expires Dec 27, 2026 6:00 PM IST) */}
+      {/* Limited-Time Christmas Collection (active every Dec 20–26, hides Dec 27) */}
       {christmasSeasonActive && (
         <section ref={christmasSectionRef} className="space-y-4">
           <ChristmasSectionLightsFrame>
@@ -711,7 +734,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 >
                   <span className="inline-flex items-center gap-1.5 text-xs font-bold text-rose-900 uppercase tracking-wide">
                     <Clock className="w-4 h-4 text-rose-600 shrink-0" />
-                    <span>Ends Dec 27 · 6:00 PM IST</span>
+                    <span>Ends Dec 27</span>
                   </span>
                   <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">
                     {christmasCountdown.formatted} left
@@ -1084,6 +1107,160 @@ export const ShopView: React.FC<ShopViewProps> = ({
               </div>
             </div>
           </ChristmasSectionLightsFrame>
+        </section>
+      )}
+
+      {/* Limited-Time New Year Suit Quest Booth (active every Jan 1–9, hides Jan 10) */}
+      {newYearSeasonActive && (
+        <section className="space-y-4">
+          <NewYearSectionBuntingFrame>
+            <div className="space-y-5">
+              {/* Booth Header & Live Countdown */}
+              <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+                <div className="space-y-1.5">
+                  <div className="inline-flex items-center gap-1.5 text-amber-800 text-xs font-bold uppercase tracking-wider">
+                    <Sparkles className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Limited-Time New Year Quest</span>
+                  </div>
+                  <h2
+                    className={`font-bold text-slate-900 ${
+                      isNewUi ? 'font-fredoka' : 'font-display'
+                    } ${isTvUi ? 'text-2xl sm:text-3xl' : isMobileUi ? 'text-lg' : 'text-xl sm:text-2xl'}`}
+                  >
+                    New Year 2027 Gala Suit Quest
+                  </h2>
+                  <p className={`${isTvUi ? 'text-sm sm:text-base' : 'text-xs sm:text-sm'} text-slate-600 max-w-2xl`}>
+                    Complete <strong>20 Camps</strong> and earn <strong>1,000 XP</strong> after the New Year update to unlock the exclusive 2027 New Year Suit for free — no Trail Coins required!
+                  </p>
+                </div>
+
+                <div
+                  className={`inline-flex items-center gap-2.5 bg-white/95 border border-amber-200 shadow-xs shrink-0 ${
+                    isMobileUi ? 'w-full justify-between px-3.5 py-2 rounded-xl' : 'self-start lg:self-auto px-4 py-2.5 rounded-2xl'
+                  }`}
+                >
+                  <span className="inline-flex items-center gap-1.5 text-xs font-bold text-amber-900 uppercase tracking-wide">
+                    <Clock className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Ends Jan 10</span>
+                  </span>
+                  <span className="font-mono font-bold text-slate-900 text-sm tabular-nums">
+                    {newYearCountdown.formatted} left
+                  </span>
+                </div>
+              </div>
+
+              {/* Quest Showcase Card */}
+              <div
+                className={`rounded-3xl border p-5 flex flex-col lg:flex-row lg:items-center justify-between gap-5 transition-all ${
+                  hasNewYearSuit
+                    ? 'border-amber-300 bg-gradient-to-r from-[#0F213B] via-[#173054] to-[#1E3A5F] text-white shadow-md'
+                    : 'border-amber-200 bg-white/95 text-slate-900 shadow-xs'
+                }`}
+              >
+                <div className="flex items-start sm:items-center gap-4 min-w-0 flex-1">
+                  <div
+                    className={`w-16 h-16 rounded-2xl flex items-center justify-center shrink-0 ${
+                      hasNewYearSuit
+                        ? 'bg-amber-400/15 border border-amber-300/40'
+                        : 'bg-amber-50 border border-amber-200'
+                    }`}
+                  >
+                    <SoftNewYear2027SuitIcon size={42} className="w-10 h-10" />
+                  </div>
+                  <div className="min-w-0 flex-1 space-y-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className={`font-bold font-fredoka text-lg ${hasNewYearSuit ? 'text-white' : 'text-slate-900'}`}>
+                        2027 New Year Suit
+                      </h3>
+                      <span
+                        className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded-md ${
+                          hasNewYearSuit
+                            ? 'bg-amber-400 text-slate-950'
+                            : 'bg-amber-100 text-amber-900'
+                        }`}
+                      >
+                        {hasNewYearSuit ? 'UNLOCKED ✓' : 'QUEST ONLY · JAN 1–9'}
+                      </span>
+                    </div>
+
+                    {/* Two Progress Bars: 20 Camps & 1,000 XP */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span className={hasNewYearSuit ? 'text-amber-200' : 'text-slate-700'}>
+                            Complete 20 Camps
+                          </span>
+                          <span className={`font-mono tabular-nums ${hasNewYearSuit ? 'text-emerald-300' : newYearQuestProgress.campsDone ? 'text-emerald-700' : 'text-slate-900'}`}>
+                            {Math.min(newYearQuestProgress.campsCurrent, newYearQuestProgress.campsTarget)} / {newYearQuestProgress.campsTarget}
+                          </span>
+                        </div>
+                        <div className={`h-2.5 rounded-full overflow-hidden ${hasNewYearSuit ? 'bg-white/15' : 'bg-slate-200'}`}>
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              newYearQuestProgress.campsDone || hasNewYearSuit
+                                ? 'bg-emerald-500'
+                                : 'bg-gradient-to-r from-amber-400 to-orange-500'
+                            }`}
+                            style={{ width: `${hasNewYearSuit ? 100 : newYearQuestProgress.campsPct}%` }}
+                          />
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        <div className="flex items-center justify-between text-xs font-semibold">
+                          <span className={hasNewYearSuit ? 'text-amber-200' : 'text-slate-700'}>
+                            Earn 1,000 XP
+                          </span>
+                          <span className={`font-mono tabular-nums ${hasNewYearSuit ? 'text-emerald-300' : newYearQuestProgress.xpDone ? 'text-emerald-700' : 'text-slate-900'}`}>
+                            {Math.min(newYearQuestProgress.xpCurrent, newYearQuestProgress.xpTarget).toLocaleString()} / {newYearQuestProgress.xpTarget.toLocaleString()}
+                          </span>
+                        </div>
+                        <div className={`h-2.5 rounded-full overflow-hidden ${hasNewYearSuit ? 'bg-white/15' : 'bg-slate-200'}`}>
+                          <div
+                            className={`h-full rounded-full transition-all duration-500 ${
+                              newYearQuestProgress.xpDone || hasNewYearSuit
+                                ? 'bg-emerald-500'
+                                : 'bg-gradient-to-r from-sky-500 to-indigo-600'
+                            }`}
+                            style={{ width: `${hasNewYearSuit ? 100 : newYearQuestProgress.xpPct}%` }}
+                          />
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="shrink-0 flex items-center gap-2">
+                  {hasNewYearSuit ? (
+                    <button
+                      type="button"
+                      disabled={equippingSuit || isWearingNewYearSuit}
+                      onClick={handleEquipNewYearSuit}
+                      className={`inline-flex items-center gap-2 px-5 py-2.5 rounded-2xl font-fredoka text-xs sm:text-sm transition-all cursor-pointer whitespace-nowrap ${
+                        isWearingNewYearSuit
+                          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300 cursor-default'
+                          : 'bg-amber-400 hover:bg-amber-300 text-slate-950 font-bold shadow-xs'
+                      }`}
+                    >
+                      <CheckCircle2 className="w-4 h-4 shrink-0" />
+                      <span>
+                        {isWearingNewYearSuit
+                          ? 'Equipped on Avatar ✓'
+                          : equippingSuit
+                          ? 'Equipping...'
+                          : 'Equip Suit'}
+                      </span>
+                    </button>
+                  ) : (
+                    <div className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-900 font-fredoka text-xs font-bold whitespace-nowrap">
+                      <Sparkles className="w-4 h-4 text-amber-600 shrink-0" />
+                      <span>{newYearQuestProgress.overallPct}% Complete</span>
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </NewYearSectionBuntingFrame>
         </section>
       )}
 
@@ -1707,7 +1884,7 @@ export const ShopView: React.FC<ShopViewProps> = ({
               >
                 {hasNewYearSuit
                   ? 'Complete festive New Year 2027 gala outfit printed with "2027" — unlocked in your User Cosmetics inventory!'
-                  : 'Complete festive outfit printed with "2027". Unlocks free for every climber after 00:00 on 1st January 2027!'}
+                  : 'Complete festive outfit printed with "2027". Earn it for free via the New Year Quest (20 Camps + 1,000 XP, Jan 1–9) — never sold for coins!'}
               </p>
             </div>
           </div>
@@ -1733,6 +1910,11 @@ export const ShopView: React.FC<ShopViewProps> = ({
                     : 'Equip Suit'}
                 </span>
               </button>
+            ) : newYearSeasonActive ? (
+              <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-200 text-xs font-fredoka text-amber-900 whitespace-nowrap">
+                <Sparkles className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                <span>Quest: {newYearQuestProgress.campsCurrent}/20 Camps · {newYearQuestProgress.xpCurrent.toLocaleString()}/1,000 XP</span>
+              </span>
             ) : newYearUnlocked && !profile.newYear2027Claimed && onOpenNewYearCelebration ? (
               <button
                 type="button"
@@ -1740,12 +1922,12 @@ export const ShopView: React.FC<ShopViewProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-amber-500 hover:bg-amber-400 text-slate-950 font-fredoka font-bold text-xs sm:text-sm shadow-xs transition-all cursor-pointer whitespace-nowrap"
               >
                 <Sparkles className="w-4 h-4 shrink-0" />
-                <span>Claim New Year Gift</span>
+                <span>Claim New Year Coins</span>
               </button>
             ) : (
               <span className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-white border border-amber-200 text-xs font-fredoka text-amber-800 whitespace-nowrap">
                 <Lock className="w-3.5 h-3.5 shrink-0" />
-                <span>Unlocks Jan 1, 2027 · 00:00</span>
+                <span>Jan 1–9 Quest</span>
               </span>
             )}
           </div>

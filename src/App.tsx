@@ -61,8 +61,14 @@ import {
   ChristmasCardOrnaments,
   ChristmasMarginLightsFrame,
   ChristmasSnowOverlay,
+  NewYearCardOrnaments,
+  NewYearConfettiOverlay,
+  NewYearMarginBuntingFrame,
 } from './components/ChristmasAtmosphere';
-import { ChristmasRewardNotificationHost } from './components/ChristmasRewardToast';
+import {
+  ChristmasRewardNotificationHost,
+  NewYearRewardNotificationHost,
+} from './components/ChristmasRewardToast';
 import { CustomScrollbar } from './components/CustomScrollbar';
 import { DeviceLoginAltView } from './components/DeviceLoginAltView';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -137,7 +143,11 @@ import {
   useAmbientMusicPreferences,
   useIsPageActive,
 } from './lib/ambientMusicPrefs';
-import { isNewYear2027Unlocked } from './lib/newYear2027';
+import {
+  isNewYear2027Unlocked,
+  useNewYearDecorationsActive,
+  useNewYearSeasonActive,
+} from './lib/newYear2027';
 import { APP_VERSION_LABEL } from './lib/version';
 import {
   deleteSnapshot,
@@ -914,8 +924,10 @@ function WorkspaceApp({
   const isNewUi = uiTheme === 'new';
   const { resolvedUi } = useDeviceDisplayMode();
   const isChristmasActive = useChristmasSeasonActive();
+  const isNewYearActive = useNewYearDecorationsActive();
+  const isNewYearQuestActive = useNewYearSeasonActive();
   const isSeasonalPageActive =
-    isChristmasActive && (activeTab === 'library' || activeTab === 'shop');
+    (isChristmasActive || isNewYearActive) && (activeTab === 'library' || activeTab === 'shop');
 
   const headerInnerRef = useRef<HTMLDivElement | null>(null);
   const [headerWidth, setHeaderWidth] = useState<number>(() =>
@@ -3588,13 +3600,18 @@ function WorkspaceApp({
                 streakDays={effectiveProfile.streakDays || 0}
                 isAdmin={isAdmin}
                 christmasActive={isChristmasActive}
+                newYearActive={isNewYearActive}
                 onLaunchTab={(tab) => setActiveTab(tab)}
                 onOpenYearOverview={() => setYearOverviewOpen(true)}
               />
             ) : resolvedUi === 'mobile' ? (
               <section
                 className={`relative overflow-hidden p-4 shadow-2xs space-y-3 ${
-                  isChristmasActive
+                  isNewYearActive
+                    ? isNewUi
+                      ? 'bg-gradient-to-br from-[#FFFDF4] via-[#FEF9E7] to-[#EEF4FA] border-2 border-b-4 border-amber-300/90 rounded-3xl'
+                      : 'bg-gradient-to-br from-[#FFFDF4] via-[#FEF9E7] to-[#EEF4FA] border border-amber-300 rounded-2xl'
+                    : isChristmasActive
                     ? isNewUi
                       ? 'christmas-card-hero border-2 border-b-4 border-emerald-300/90 rounded-3xl'
                       : 'christmas-card-hero border border-emerald-300 rounded-2xl'
@@ -3603,7 +3620,11 @@ function WorkspaceApp({
                     : 'bg-white border border-slate-200 rounded-2xl'
                 }`}
               >
-                {isChristmasActive && <ChristmasCardOrnaments variant="hero" />}
+                {isNewYearActive ? (
+                  <NewYearCardOrnaments variant="hero" />
+                ) : isChristmasActive ? (
+                  <ChristmasCardOrnaments variant="hero" />
+                ) : null}
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <p className="text-[11px] font-mono font-semibold text-emerald-700 uppercase tracking-wide">
@@ -3704,7 +3725,11 @@ function WorkspaceApp({
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
               <div
                 className={`relative overflow-hidden p-6 sm:p-8 flex flex-col justify-between transition-all ${
-                  isChristmasActive
+                  isNewYearActive
+                    ? isNewUi
+                      ? 'lg:col-span-7 bg-gradient-to-br from-[#FFFDF4] via-[#FEF9E7] to-[#EEF4FA] border-2 border-b-4 border-amber-300/90 rounded-3xl shadow-sm'
+                      : 'lg:col-span-7 bg-gradient-to-br from-[#FFFDF4] via-[#FEF9E7] to-[#EEF4FA] border border-amber-300 rounded-2xl shadow-xs'
+                    : isChristmasActive
                     ? isNewUi
                       ? 'lg:col-span-7 christmas-card-hero border-2 border-b-4 border-emerald-300/90 rounded-3xl shadow-sm'
                       : 'lg:col-span-7 christmas-card-hero border border-emerald-300 rounded-2xl shadow-xs'
@@ -3713,7 +3738,11 @@ function WorkspaceApp({
                     : 'lg:col-span-7 bg-white border border-slate-200 rounded-2xl'
                 }`}
               >
-                {isChristmasActive && <ChristmasCardOrnaments variant="hero" />}
+                {isNewYearActive ? (
+                  <NewYearCardOrnaments variant="hero" />
+                ) : isChristmasActive ? (
+                  <ChristmasCardOrnaments variant="hero" />
+                ) : null}
                 <div>
                   <div className="flex items-center gap-2 text-xs font-mono text-emerald-700 font-semibold mb-1.5">
                     {isAdmin ? (
@@ -4090,6 +4119,7 @@ function WorkspaceApp({
                 isAdmin={isAdmin}
                 adminCourseMetaMap={isAdmin ? adminCourseMetaMap : undefined}
                 christmasActive={isChristmasActive}
+                newYearActive={isNewYearActive}
                 adminViewMode={adminExplorerMode}
                 onChangeAdminViewMode={handleChangeAdminExplorerMode}
                 initialFolderId={resolvedLibraryFolderId}
@@ -4190,6 +4220,7 @@ function WorkspaceApp({
                 isAdmin={isAdmin}
                 adminCourseMetaMap={isAdmin ? adminCourseMetaMap : undefined}
                 christmasActive={isChristmasActive}
+                newYearActive={isNewYearActive}
                 adminViewMode={adminExplorerMode}
                 onChangeAdminViewMode={handleChangeAdminExplorerMode}
                 initialFolderId={resolvedLibraryFolderId}
@@ -4864,14 +4895,22 @@ function WorkspaceApp({
         }`}
       >
         {isSeasonalPageActive ? (
-          <ChristmasMarginLightsFrame
-            enableButtonSnow={activeTab === 'library'}
-            className="min-h-full"
-          >
-            <div className="max-w-7xl w-full mx-auto px-1 sm:px-2 py-3">
-              {renderWorkspaceStageContent()}
-            </div>
-          </ChristmasMarginLightsFrame>
+          isNewYearActive ? (
+            <NewYearMarginBuntingFrame className="min-h-full">
+              <div className="max-w-7xl w-full mx-auto px-1 sm:px-2 py-3">
+                {renderWorkspaceStageContent()}
+              </div>
+            </NewYearMarginBuntingFrame>
+          ) : (
+            <ChristmasMarginLightsFrame
+              enableButtonSnow={activeTab === 'library'}
+              className="min-h-full"
+            >
+              <div className="max-w-7xl w-full mx-auto px-1 sm:px-2 py-3">
+                {renderWorkspaceStageContent()}
+              </div>
+            </ChristmasMarginLightsFrame>
+          )
         ) : (
           renderWorkspaceStageContent()
         )}
@@ -4928,6 +4967,7 @@ function WorkspaceApp({
             onRequestChapter={() => setRequestModalOpen(true)}
             onSignOut={handleSignOut}
             christmasActive={isChristmasActive}
+            newYearActive={isNewYearActive}
           >
             {renderWorkspaceStageContent()}
           </TvWorkspaceShell>
@@ -4959,6 +4999,7 @@ function WorkspaceApp({
             deletingCourseId={deletingCourseId}
             onSignOut={handleSignOut}
             christmasActive={isChristmasActive}
+            newYearActive={isNewYearActive}
           >
             {renderWorkspaceStageContent()}
           </MobileWorkspaceShell>
@@ -4967,10 +5008,16 @@ function WorkspaceApp({
         )}
       </div>
 
-      {isSeasonalPageActive && !activeCallCourse && <ChristmasSnowOverlay />}
+      {isSeasonalPageActive && !activeCallCourse && (
+        isNewYearActive ? <NewYearConfettiOverlay /> : <ChristmasSnowOverlay />
+      )}
 
       {isChristmasActive && authUser && effectiveProfile.role !== 'teacher' && (
         <ChristmasRewardNotificationHost onOpenShop={() => setActiveTab('shop')} />
+      )}
+
+      {isNewYearQuestActive && authUser && effectiveProfile.role !== 'teacher' && (
+        <NewYearRewardNotificationHost onOpenShop={() => setActiveTab('shop')} />
       )}
 
       {isAdmin && (

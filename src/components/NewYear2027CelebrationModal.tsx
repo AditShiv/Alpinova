@@ -418,13 +418,13 @@ export const NewYear2027CelebrationModal: React.FC<NewYear2027CelebrationModalPr
               >
                 <div className="space-y-2">
                   <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/40 text-xs font-mono font-bold text-indigo-200">
-                    Reward 1 of 3 · User Cosmetics
+                    Limited-Time Quest · Jan 1–9
                   </span>
                   <h2 className="font-display text-3xl sm:text-5xl font-extrabold text-white tracking-tight">
                     2027 New Year Suit
                   </h2>
                   <p className="text-sm sm:text-base text-slate-300 max-w-lg mx-auto">
-                    A complete festive midnight-and-gold gala suit printed with <strong className="text-amber-300">2027</strong> — now automatically unlocked in your User Cosmetics inventory!
+                    Complete <strong className="text-amber-300">20 Camps</strong> and earn <strong className="text-amber-300">1,000 XP</strong> in the Shop Quest between <strong className="text-white">Jan 1 and Jan 9</strong> to unlock this festive suit for free!
                   </p>
                 </div>
 
@@ -447,38 +447,46 @@ export const NewYear2027CelebrationModal: React.FC<NewYear2027CelebrationModalPr
                       <div className="w-16 h-16 rounded-2xl bg-slate-950/80 border border-amber-400/40 flex items-center justify-center">
                         <SoftNewYear2027SuitIcon size={44} className="w-11 h-11" />
                       </div>
-                      <span className="text-[11px] font-mono text-emerald-300 font-semibold">
-                        Added to Inventory ✓
+                      <span className="text-[11px] font-mono text-amber-300 font-semibold">
+                        {profile.unlockedCosmetics?.includes(NEW_YEAR_2027_SUIT_ID)
+                          ? 'Unlocked in Inventory ✓'
+                          : '20 Camps + 1,000 XP Quest'}
                       </span>
                     </div>
                   </div>
 
                   <div className="mt-6 pt-4 border-t border-white/10 flex items-center justify-center">
-                    <button
-                      type="button"
-                      disabled={equippingSuit || suitEquipped}
-                      onClick={handleEquipSuitNow}
-                      className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
-                        suitEquipped
-                          ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
-                          : 'bg-white/10 hover:bg-white/15 border border-white/20 text-white'
-                      }`}
-                    >
-                      {equippingSuit ? (
-                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                      ) : suitEquipped ? (
-                        <CheckCircle2 className="w-3.5 h-3.5" />
-                      ) : (
-                        <Sparkles className="w-3.5 h-3.5 text-amber-300" />
-                      )}
-                      <span>
-                        {suitEquipped
-                          ? 'Equipped on Your Avatar ✓'
-                          : equippingSuit
-                          ? 'Equipping...'
-                          : 'Equip 2027 Suit Now'}
+                    {profile.unlockedCosmetics?.includes(NEW_YEAR_2027_SUIT_ID) ? (
+                      <button
+                        type="button"
+                        disabled={equippingSuit || suitEquipped}
+                        onClick={handleEquipSuitNow}
+                        className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all cursor-pointer ${
+                          suitEquipped
+                            ? 'bg-emerald-500/20 border border-emerald-400/50 text-emerald-300'
+                            : 'bg-white/10 hover:bg-white/15 border border-white/20 text-white'
+                        }`}
+                      >
+                        {equippingSuit ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : suitEquipped ? (
+                          <CheckCircle2 className="w-3.5 h-3.5" />
+                        ) : (
+                          <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+                        )}
+                        <span>
+                          {suitEquipped
+                            ? 'Equipped on Your Avatar ✓'
+                            : equippingSuit
+                            ? 'Equipping...'
+                            : 'Equip 2027 Suit Now'}
+                        </span>
+                      </button>
+                    ) : (
+                      <span className="text-xs font-semibold text-amber-200">
+                        Visit the Shop page to track your New Year Quest progress!
                       </span>
-                    </button>
+                    )}
                   </div>
                 </div>
 

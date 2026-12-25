@@ -91,15 +91,35 @@ class MyWidgetProvider : AppWidgetProvider() {
                 practicedFlag
             }
 
-            val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            val showSadOllie = !practicedToday && currentHour >= 15
+            val now = Calendar.getInstance()
+            val currentHour = now.get(Calendar.HOUR_OF_DAY)
+            val currentMonth = now.get(Calendar.MONTH)
+            val currentDay = now.get(Calendar.DAY_OF_MONTH)
+            val currentYear = now.get(Calendar.YEAR)
+            val isNewYearDay = currentMonth == Calendar.JANUARY && currentDay == 1
+            val isChristmasSeason = currentMonth == Calendar.DECEMBER && currentDay in 20..26
+            val showNewYearOllie = practicedToday && isNewYearDay
+            val showChristmasOllie = practicedToday && isChristmasSeason
+            val showSkeletonOllie = !practicedToday && currentHour >= 21
+            val showSadOllie = !practicedToday && currentHour in 15..20
 
             val views = RemoteViews(context.packageName, R.layout.widget_layout)
 
-            // Switch background artwork: existing Ollie if practiced today or before 3 PM; sad Ollie at/after 3 PM if not practiced
+            // Switch background artwork:
+            // - Jan 1 & practiced today: New Year Ollie
+            // - Dec 20–26 & practiced today: Christmas Ollie
+            // - Practiced today or before 3 PM: happy Ollie
+            // - 3:00 PM to 8:59 PM (not practiced): sad Ollie
+            // - 9:00 PM onward (not practiced): skeleton Ollie
             views.setImageViewResource(
                 R.id.widget_bg_image,
-                if (showSadOllie) R.drawable.widget_bg_ollie_sad else R.drawable.widget_bg_ollie
+                when {
+                    showNewYearOllie -> R.drawable.widget_bg_ollie_new_year
+                    showChristmasOllie -> R.drawable.widget_bg_ollie_christmas
+                    showSkeletonOllie -> R.drawable.widget_bg_ollie_skeleton
+                    showSadOllie -> R.drawable.widget_bg_ollie_sad
+                    else -> R.drawable.widget_bg_ollie
+                }
             )
 
             // Streak count + unit label
@@ -109,8 +129,58 @@ class MyWidgetProvider : AppWidgetProvider() {
                 if (streakDays == 1) "day streak" else "day streak"
             )
 
+            // Match label / sub-stat contrast to light vs dark skeleton background
+            views.setTextColor(
+                R.id.widget_streak_unit,
+                Color.parseColor(if (showSkeletonOllie) "#CBD5E1" else "#475569")
+            )
+            views.setTextColor(
+                R.id.widget_sub_stat,
+                Color.parseColor(if (showSkeletonOllie) "#94A3B8" else "#4F6B57")
+            )
+
             // Dynamic status badge, flame icon, count accent color, and motivational prompt
             when {
+                showNewYearOllie -> {
+                    views.setImageViewResource(R.id.widget_streak_icon, R.drawable.ic_streak_flame)
+                    views.setTextViewText(R.id.widget_status_badge, "HAPPY NEW YEAR \uD83C\uDF89")
+                    views.setInt(
+                        R.id.widget_status_badge,
+                        "setBackgroundResource",
+                        R.drawable.widget_status_pill_new_year
+                    )
+                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#92400E"))
+                    views.setTextColor(R.id.widget_streak_count, Color.parseColor("#1E3A5F"))
+
+                    val newYearPrompt = when {
+                        streakDays >= 30 -> "Happy New Year $currentYear \uD83C\uDF89! $streakDays days strong!"
+                        dailyXp > 0 -> "Happy New Year $currentYear \uD83C\uDF89! +$dailyXp XP earned."
+                        else -> "Happy New Year $currentYear \uD83C\uDF89! Great start!"
+                    }
+                    views.setTextViewText(R.id.widget_streak_prompt, newYearPrompt)
+                    views.setTextColor(R.id.widget_streak_prompt, Color.parseColor("#1E3A5F"))
+                }
+
+                showChristmasOllie -> {
+                    views.setImageViewResource(R.id.widget_streak_icon, R.drawable.ic_streak_flame)
+                    views.setTextViewText(R.id.widget_status_badge, "MERRY CHRISTMAS \uD83C\uDF84")
+                    views.setInt(
+                        R.id.widget_status_badge,
+                        "setBackgroundResource",
+                        R.drawable.widget_status_pill_christmas
+                    )
+                    views.setTextColor(R.id.widget_status_badge, Color.parseColor("#991B1B"))
+                    views.setTextColor(R.id.widget_streak_count, Color.parseColor("#DC2626"))
+
+                    val christmasPrompt = when {
+                        streakDays >= 30 -> "Merry Christmas \uD83C\uDF84! $streakDays days strong!"
+                        dailyXp > 0 -> "Merry Christmas \uD83C\uDF84! +$dailyXp XP locked in."
+                        else -> "Merry Christmas \uD83C\uDF84! Your flame is safe today."
+                    }
+                    views.setTextViewText(R.id.widget_streak_prompt, christmasPrompt)
+                    views.setTextColor(R.id.widget_streak_prompt, Color.parseColor("#14532D"))
+                }
+
                 practicedToday -> {
                     views.setImageViewResource(R.id.widget_streak_icon, R.drawable.ic_streak_flame)
                     views.setTextViewText(R.id.widget_status_badge, "PRACTICED TODAY")
@@ -144,12 +214,18 @@ class MyWidgetProvider : AppWidgetProvider() {
                         R.drawable.widget_status_pill_pending
                     )
                     views.setTextColor(R.id.widget_status_badge, Color.parseColor("#9A3412"))
-                    views.setTextColor(R.id.widget_streak_count, Color.parseColor("#D97706"))
+                    views.setTextColor(
+                        R.id.widget_streak_count,
+                        Color.parseColor(if (showSkeletonOllie) "#FB923C" else "#D97706")
+                    )
 
                     val comebackPrompt =
                         "Don't lose your ${streakDays}d streak! Practice now."
                     views.setTextViewText(R.id.widget_streak_prompt, comebackPrompt)
-                    views.setTextColor(R.id.widget_streak_prompt, Color.parseColor("#7C2D12"))
+                    views.setTextColor(
+                        R.id.widget_streak_prompt,
+                        Color.parseColor(if (showSkeletonOllie) "#FDE68A" else "#7C2D12")
+                    )
                 }
 
                 else -> {
@@ -164,7 +240,10 @@ class MyWidgetProvider : AppWidgetProvider() {
                         R.drawable.widget_status_pill_neutral
                     )
                     views.setTextColor(R.id.widget_status_badge, Color.parseColor("#075985"))
-                    views.setTextColor(R.id.widget_streak_count, Color.parseColor("#334155"))
+                    views.setTextColor(
+                        R.id.widget_streak_count,
+                        Color.parseColor(if (showSkeletonOllie) "#F1F5F9" else "#334155")
+                    )
 
                     val startPrompt = if (hasSyncedStats) {
                         "Ollie misses you! Climb 1 lesson today."
@@ -172,7 +251,10 @@ class MyWidgetProvider : AppWidgetProvider() {
                         "Tap to climb & light your streak!"
                     }
                     views.setTextViewText(R.id.widget_streak_prompt, startPrompt)
-                    views.setTextColor(R.id.widget_streak_prompt, Color.parseColor("#1E293B"))
+                    views.setTextColor(
+                        R.id.widget_streak_prompt,
+                        Color.parseColor(if (showSkeletonOllie) "#E2E8F0" else "#1E293B")
+                    )
                 }
             }
 
@@ -208,20 +290,31 @@ class MyWidgetProvider : AppWidgetProvider() {
                 val alarmManager =
                     context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
                 val now = Calendar.getInstance()
+                val currentHour = now.get(Calendar.HOUR_OF_DAY)
                 val next = Calendar.getInstance().apply {
-                    if (now.get(Calendar.HOUR_OF_DAY) < 15) {
-                        // Trigger today at 3:00 PM to swap to sad Ollie if lesson isn't done yet
-                        set(Calendar.HOUR_OF_DAY, 15)
-                        set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 5)
-                        set(Calendar.MILLISECOND, 0)
-                    } else {
-                        // Trigger tomorrow at midnight to reset practiced-today state
-                        add(Calendar.DAY_OF_YEAR, 1)
-                        set(Calendar.HOUR_OF_DAY, 0)
-                        set(Calendar.MINUTE, 0)
-                        set(Calendar.SECOND, 5)
-                        set(Calendar.MILLISECOND, 0)
+                    when {
+                        currentHour < 15 -> {
+                            // Trigger today at 3:00 PM to swap to sad Ollie if lesson isn't done yet
+                            set(Calendar.HOUR_OF_DAY, 15)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 5)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        currentHour < 21 -> {
+                            // Trigger today at 9:00 PM to swap to skeleton Ollie if lesson isn't done yet
+                            set(Calendar.HOUR_OF_DAY, 21)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 5)
+                            set(Calendar.MILLISECOND, 0)
+                        }
+                        else -> {
+                            // Trigger tomorrow at midnight to reset practiced-today state
+                            add(Calendar.DAY_OF_YEAR, 1)
+                            set(Calendar.HOUR_OF_DAY, 0)
+                            set(Calendar.MINUTE, 0)
+                            set(Calendar.SECOND, 5)
+                            set(Calendar.MILLISECOND, 0)
+                        }
                     }
                 }
                 val refreshIntent = Intent(context, MyWidgetProvider::class.java).apply {

@@ -525,3 +525,475 @@ export const ChristmasCardOrnaments: React.FC<ChristmasCardOrnamentsProps> = ({ 
     </div>
   );
 };
+
+/* ==========================================================================
+   New Year Festive Atmosphere (replaces Christmas lights & snow on Jan 1–9)
+   Palette matches the New Year Ollie artwork: Gold, Coral, Mint Teal & Navy
+   ========================================================================== */
+interface ConfettiSpec {
+  left: string;
+  w: number;
+  h: number;
+  duration: string;
+  delay: string;
+  drift: string;
+  driftEnd: string;
+  opacity: number;
+  color: string;
+  kind: 'ribbon' | 'curl' | 'diamond' | 'star';
+}
+
+const CONFETTI_PIECES: readonly ConfettiSpec[] = [
+  { left: '3%', w: 10, h: 24, duration: '9.2s', delay: '-1.4s', drift: '28px', driftEnd: '-16px', opacity: 0.92, color: '#EAB308', kind: 'ribbon' },
+  { left: '7%', w: 14, h: 26, duration: '11.4s', delay: '-5.8s', drift: '-22px', driftEnd: '18px', opacity: 0.88, color: '#F08074', kind: 'curl' },
+  { left: '11%', w: 10, h: 10, duration: '8.6s', delay: '-3.1s', drift: '18px', driftEnd: '-14px', opacity: 0.9, color: '#64A9A3', kind: 'diamond' },
+  { left: '15%', w: 14, h: 14, duration: '10.8s', delay: '-7.2s', drift: '-20px', driftEnd: '20px', opacity: 0.95, color: '#F59E0B', kind: 'star' },
+  { left: '19%', w: 9, h: 22, duration: '9.9s', delay: '-2.0s', drift: '26px', driftEnd: '-18px', opacity: 0.88, color: '#1E3A5F', kind: 'ribbon' },
+  { left: '23%', w: 13, h: 24, duration: '11.8s', delay: '-6.5s', drift: '-16px', driftEnd: '16px', opacity: 0.86, color: '#64A9A3', kind: 'curl' },
+  { left: '27%', w: 10, h: 10, duration: '8.9s', delay: '-4.0s', drift: '24px', driftEnd: '-20px', opacity: 0.9, color: '#F08074', kind: 'diamond' },
+  { left: '31%', w: 14, h: 26, duration: '12.1s', delay: '-8.4s', drift: '-24px', driftEnd: '18px', opacity: 0.92, color: '#EAB308', kind: 'curl' },
+  { left: '35%', w: 8, h: 20, duration: '9.0s', delay: '-1.1s', drift: '18px', driftEnd: '-12px', opacity: 0.85, color: '#64A9A3', kind: 'ribbon' },
+  { left: '39%', w: 13, h: 13, duration: '10.5s', delay: '-5.2s', drift: '-20px', driftEnd: '15px', opacity: 0.94, color: '#F59E0B', kind: 'star' },
+  { left: '43%', w: 10, h: 24, duration: '10.2s', delay: '-3.7s', drift: '28px', driftEnd: '-22px', opacity: 0.9, color: '#F08074', kind: 'ribbon' },
+  { left: '47%', w: 10, h: 10, duration: '8.4s', delay: '-6.9s', drift: '-18px', driftEnd: '14px', opacity: 0.86, color: '#1E3A5F', kind: 'diamond' },
+  { left: '51%', w: 14, h: 26, duration: '11.6s', delay: '-2.8s', drift: '22px', driftEnd: '-16px', opacity: 0.92, color: '#EAB308', kind: 'curl' },
+  { left: '55%', w: 10, h: 22, duration: '9.6s', delay: '-8.1s', drift: '-24px', driftEnd: '18px', opacity: 0.88, color: '#64A9A3', kind: 'ribbon' },
+  { left: '59%', w: 13, h: 13, duration: '11.1s', delay: '-0.6s', drift: '16px', driftEnd: '-12px', opacity: 0.93, color: '#F59E0B', kind: 'star' },
+  { left: '63%', w: 13, h: 24, duration: '10.4s', delay: '-4.9s', drift: '-20px', driftEnd: '18px', opacity: 0.88, color: '#F08074', kind: 'curl' },
+  { left: '67%', w: 10, h: 10, duration: '8.7s', delay: '-7.6s', drift: '25px', driftEnd: '-15px', opacity: 0.9, color: '#EAB308', kind: 'diamond' },
+  { left: '71%', w: 9, h: 22, duration: '9.4s', delay: '-1.9s', drift: '-16px', driftEnd: '14px', opacity: 0.88, color: '#1E3A5F', kind: 'ribbon' },
+  { left: '75%', w: 14, h: 26, duration: '11.9s', delay: '-6.0s', drift: '24px', driftEnd: '-18px', opacity: 0.9, color: '#64A9A3', kind: 'curl' },
+  { left: '79%', w: 14, h: 14, duration: '10.6s', delay: '-3.3s', drift: '-26px', driftEnd: '20px', opacity: 0.95, color: '#F59E0B', kind: 'star' },
+  { left: '83%', w: 9, h: 20, duration: '9.1s', delay: '-7.9s', drift: '18px', driftEnd: '-14px', opacity: 0.86, color: '#F08074', kind: 'ribbon' },
+  { left: '87%', w: 10, h: 10, duration: '8.8s', delay: '-2.5s', drift: '-20px', driftEnd: '16px', opacity: 0.9, color: '#64A9A3', kind: 'diamond' },
+  { left: '91%', w: 14, h: 26, duration: '11.2s', delay: '-5.4s', drift: '24px', driftEnd: '-16px', opacity: 0.92, color: '#EAB308', kind: 'curl' },
+  { left: '95%', w: 10, h: 22, duration: '9.7s', delay: '-4.2s', drift: '-18px', driftEnd: '12px', opacity: 0.88, color: '#1E3A5F', kind: 'ribbon' },
+];
+
+/**
+ * Non-blocking viewport falling confetti ribbons, streamers & sparkles (replaces snow during Jan 1–9).
+ */
+export const NewYearConfettiOverlay: React.FC = () => {
+  const { resolvedUi } = useDeviceDisplayMode();
+  const { isLowPerf } = usePerformanceMode();
+  if (isLowPerf) return null;
+  const visiblePieces =
+    resolvedUi === 'mobile'
+      ? CONFETTI_PIECES.filter((_, idx) => idx % 2 === 0 || idx % 5 === 0)
+      : resolvedUi === 'tv'
+      ? CONFETTI_PIECES.filter((_, idx) => idx % 3 !== 2)
+      : CONFETTI_PIECES;
+  const sizeScale = resolvedUi === 'tv' ? 1.2 : resolvedUi === 'mobile' ? 0.9 : 1;
+  const opacityScale = resolvedUi === 'tv' ? 0.86 : 1;
+
+  return (
+    <div
+      aria-hidden="true"
+      className="pointer-events-none fixed inset-0 z-40 overflow-hidden select-none"
+    >
+      {visiblePieces.map((piece, idx) => (
+        <div
+          key={idx}
+          style={
+            {
+              left: piece.left,
+              top: 0,
+              width: Math.round(piece.w * sizeScale),
+              height: Math.round(piece.h * sizeScale),
+              '--ny-conf-dur': piece.duration,
+              '--ny-conf-drift': piece.drift,
+              '--ny-conf-drift-end': piece.driftEnd,
+              '--ny-conf-opacity': String(Number((piece.opacity * opacityScale).toFixed(2))),
+              animationDelay: piece.delay,
+            } as React.CSSProperties
+          }
+          className="new-year-confetti absolute"
+        >
+          {piece.kind === 'curl' ? (
+            <svg viewBox="0 0 16 28" className="w-full h-full drop-shadow-[0_1px_2px_rgba(30,58,95,0.2)]">
+              <path
+                d="M 8 1 C 14 5 2 9 8 14 C 14 19 2 23 8 27"
+                fill="none"
+                stroke={piece.color}
+                strokeWidth="3.2"
+                strokeLinecap="round"
+              />
+            </svg>
+          ) : piece.kind === 'ribbon' ? (
+            <svg viewBox="0 0 12 24" className="w-full h-full drop-shadow-[0_1px_2px_rgba(30,58,95,0.18)]">
+              <path
+                d="M 3 1 Q 9 7 3 13 Q 9 19 3 23 L 8 23 Q 12 18 8 13 Q 12 7 8 1 Z"
+                fill={piece.color}
+              />
+            </svg>
+          ) : piece.kind === 'star' ? (
+            <svg viewBox="0 0 20 20" className="w-full h-full drop-shadow-[0_1px_2px_rgba(180,83,9,0.28)]">
+              <path
+                d="M 10 1 L 12.2 7.8 L 19 10 L 12.2 12.2 L 10 19 L 7.8 12.2 L 1 10 L 7.8 7.8 Z"
+                fill={piece.color}
+              />
+            </svg>
+          ) : (
+            <svg viewBox="0 0 14 14" className="w-full h-full drop-shadow-[0_1px_2px_rgba(30,58,95,0.16)]">
+              <polygon points="7,1 13,7 7,13 1,7" fill={piece.color} />
+            </svg>
+          )}
+        </div>
+      ))}
+    </div>
+  );
+};
+
+interface NewYearMarginBuntingFrameProps {
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Scroll-synced New Year pennant bunting garlands + golden starburst sparkles on margins +
+ * festive confetti ribbon floor along the bottom (replaces Christmas lights & snowbank during Jan 1–9).
+ */
+export const NewYearMarginBuntingFrame: React.FC<NewYearMarginBuntingFrameProps> = ({
+  children,
+  className = '',
+}) => {
+  const { resolvedUi } = useDeviceDisplayMode();
+  const isMobileUi = resolvedUi === 'mobile';
+  const isTvUi = resolvedUi === 'tv';
+
+  const uid = useId().replace(/[:]/g, '_');
+  const patTop = `ny_top_${uid}`;
+  const patLeft = `ny_lft_${uid}`;
+  const patRight = `ny_rgt_${uid}`;
+  const patBottom = `ny_btm_${uid}`;
+
+  return (
+    <div className={`relative overflow-x-clip ${className}`}>
+      {/* Top Festive Pennant Bunting & Golden Sparkles */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-0 left-0 right-0 z-30 overflow-hidden ${
+          isMobileUi ? 'h-6' : isTvUi ? 'h-10' : 'h-8'
+        }`}
+      >
+        <svg className="w-full h-full" preserveAspectRatio="none">
+          <defs>
+            <pattern id={patTop} width="160" height="32" patternUnits="userSpaceOnUse">
+              <path
+                d="M 0 4 Q 40 16 80 4 Q 120 16 160 4"
+                fill="none"
+                stroke="#B48A4E"
+                strokeWidth="1.8"
+                strokeLinecap="round"
+              />
+              {/* Pennant flags matching New Year Ollie artwork */}
+              <polygon points="10,7 28,11 16,24" fill="#F2C96B" stroke="#D9A84E" strokeWidth="0.6" />
+              <polygon points="32,10 50,10 41,25" fill="#F08074" stroke="#DC6B5F" strokeWidth="0.6" />
+              <polygon points="54,10 70,6 66,22" fill="#64A9A3" stroke="#4D8F89" strokeWidth="0.6" />
+              <polygon points="90,7 108,11 96,24" fill="#1E3A5F" stroke="#152B47" strokeWidth="0.6" />
+              <polygon points="112,10 130,10 121,25" fill="#F2C96B" stroke="#D9A84E" strokeWidth="0.6" />
+              <polygon points="134,10 150,6 146,22" fill="#F08074" stroke="#DC6B5F" strokeWidth="0.6" />
+              {/* Hanging Sparkles */}
+              <path
+                d="M 80 8 L 81.8 14.2 L 88 16 L 81.8 17.8 L 80 24 L 78.2 17.8 L 72 16 L 78.2 14.2 Z"
+                fill="#F59E0B"
+                className="new-year-sparkle-a"
+              />
+              <circle cx="80" cy="4" r="1.8" fill="#EAB308" />
+              <path
+                d="M 0 12 L 1.2 15.8 L 5 17 L 1.2 18.2 L 0 22"
+                fill="none"
+                stroke="#64A9A3"
+                strokeWidth="1.2"
+                className="new-year-sparkle-b"
+              />
+            </pattern>
+          </defs>
+          <rect width="100%" height="32" fill={`url(#${patTop})`} />
+        </svg>
+      </div>
+
+      {/* Left Vertical Starburst & Ribbon Streamer Margin */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none block absolute top-6 bottom-8 left-0 z-30 overflow-hidden ${
+          isMobileUi ? 'w-3.5' : isTvUi ? 'w-8' : 'w-5 sm:w-7'
+        }`}
+      >
+        <svg className="w-full h-full" preserveAspectRatio="none">
+          <defs>
+            <pattern id={patLeft} width="28" height="140" patternUnits="userSpaceOnUse">
+              <path
+                d="M 8 0 C 16 18 2 34 10 52 C 18 70 2 88 10 106 C 16 122 6 132 8 140"
+                fill="none"
+                stroke="#EAB308"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                opacity="0.72"
+              />
+              <polygon points="18,16 22,20 18,24 14,20" fill="#F08074" />
+              <path
+                d="M 18 46 L 19.6 51.4 L 25 53 L 19.6 54.6 L 18 60 L 16.4 54.6 L 11 53 L 16.4 51.4 Z"
+                fill="#F59E0B"
+                className="new-year-sparkle-a"
+              />
+              <circle cx="17" cy="84" r="3.4" fill="#64A9A3" />
+              <path
+                d="M 19 112 L 20.5 116.5 L 25 118 L 20.5 119.5 L 19 124 L 17.5 119.5 L 13 118 L 17.5 116.5 Z"
+                fill="#1E3A5F"
+                className="new-year-sparkle-b"
+              />
+            </pattern>
+          </defs>
+          <rect width="28" height="100%" fill={`url(#${patLeft})`} />
+        </svg>
+      </div>
+
+      {/* Right Vertical Starburst & Ribbon Streamer Margin */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none block absolute top-6 bottom-8 right-0 z-30 overflow-hidden ${
+          isMobileUi ? 'w-3.5' : isTvUi ? 'w-8' : 'w-5 sm:w-7'
+        }`}
+      >
+        <svg className="w-full h-full" preserveAspectRatio="none">
+          <defs>
+            <pattern id={patRight} width="28" height="140" patternUnits="userSpaceOnUse">
+              <path
+                d="M 20 0 C 12 18 26 34 18 52 C 10 70 26 88 18 106 C 12 122 22 132 20 140"
+                fill="none"
+                stroke="#64A9A3"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                opacity="0.72"
+              />
+              <path
+                d="M 10 18 L 11.6 23.4 L 17 25 L 11.6 26.6 L 10 32 L 8.4 26.6 L 3 25 L 8.4 23.4 Z"
+                fill="#F59E0B"
+                className="new-year-sparkle-b"
+              />
+              <polygon points="10,54 14,58 10,62 6,58" fill="#1E3A5F" />
+              <circle cx="11" cy="92" r="3.4" fill="#F08074" />
+              <path
+                d="M 10 116 L 11.4 120.6 L 16 122 L 11.4 123.4 L 10 128 L 8.6 123.4 L 4 122 L 8.6 120.6 Z"
+                fill="#EAB308"
+                className="new-year-sparkle-a"
+              />
+            </pattern>
+          </defs>
+          <rect width="28" height="100%" fill={`url(#${patRight})`} />
+        </svg>
+      </div>
+
+      {/* Main Content */}
+      <div
+        className={`relative z-10 ${
+          isMobileUi
+            ? 'pt-5 pb-12 px-4'
+            : isTvUi
+            ? 'pt-9 pb-16 px-8 lg:px-10'
+            : 'pt-6 pb-14 px-5 sm:px-9'
+        }`}
+      >
+        {children}
+      </div>
+
+      {/* Bottom Scattered Confetti Ribbon Floor */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute bottom-0 left-0 right-0 z-20 overflow-hidden ${
+          isMobileUi ? 'h-9' : isTvUi ? 'h-14' : 'h-12'
+        }`}
+      >
+        <svg className="w-full h-full" preserveAspectRatio="none">
+          <defs>
+            <pattern id={patBottom} width="180" height="48" patternUnits="userSpaceOnUse">
+              <path d="M 0 34 C 30 28 60 40 90 32 C 120 24 150 38 180 34 L 180 48 L 0 48 Z" fill="#FEF3C7" opacity="0.65" />
+              <path d="M 0 40 C 40 34 80 44 120 38 C 150 34 168 42 180 39 L 180 48 L 0 48 Z" fill="#E0F2FE" opacity="0.55" />
+              <path d="M 10 38 Q 18 30 26 37" fill="none" stroke="#EAB308" strokeWidth="2.8" strokeLinecap="round" />
+              <rect x="42" y="34" width="11" height="5" rx="1.5" transform="rotate(-18 42 34)" fill="#F08074" />
+              <path d="M 68 42 Q 76 33 84 40" fill="none" stroke="#64A9A3" strokeWidth="2.6" strokeLinecap="round" />
+              <polygon points="104,31 110,36 104,41 98,36" fill="#1E3A5F" />
+              <rect x="126" y="36" width="12" height="5" rx="1.5" transform="rotate(14 126 36)" fill="#EAB308" />
+              <circle cx="154" cy="34" r="3" fill="#F08074" />
+              <path d="M 164 41 Q 170 35 176 41" fill="none" stroke="#64A9A3" strokeWidth="2.4" strokeLinecap="round" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="48" fill={`url(#${patBottom})`} />
+        </svg>
+      </div>
+    </div>
+  );
+};
+
+interface NewYearSectionBuntingFrameProps {
+  children: React.ReactNode;
+  className?: string;
+}
+
+/**
+ * Festive New Year bunting & starburst frame for the Limited-Time New Year Suit Quest booth in the Shop.
+ */
+export const NewYearSectionBuntingFrame: React.FC<NewYearSectionBuntingFrameProps> = ({
+  children,
+  className = '',
+}) => {
+  const { resolvedUi } = useDeviceDisplayMode();
+  const isNewUi = useUiTheme() === 'new';
+  const uid = useId().replace(/[:]/g, '_');
+  const patShop = `ny_shop_bunting_${uid}`;
+
+  const frameChromeClass =
+    resolvedUi === 'mobile'
+      ? 'rounded-2xl p-3.5 border-2'
+      : resolvedUi === 'tv'
+      ? 'rounded-3xl p-6 lg:p-8 border-2 shadow-lg'
+      : isNewUi
+      ? 'rounded-3xl p-5 border-2 shadow-md'
+      : 'rounded-2xl p-5 border-2 shadow-sm';
+
+  return (
+    <div
+      className={`relative bg-gradient-to-br from-amber-50/90 via-white to-sky-50/90 border-amber-300/90 overflow-hidden ${frameChromeClass} ${className}`}
+    >
+      {/* Top Festive Bunting Garland */}
+      <div
+        aria-hidden="true"
+        className={`pointer-events-none absolute top-0 left-0 right-0 z-20 ${
+          resolvedUi === 'mobile' ? 'h-5' : resolvedUi === 'tv' ? 'h-8' : 'h-7'
+        }`}
+      >
+        <svg className="w-full h-full" preserveAspectRatio="none">
+          <defs>
+            <pattern id={patShop} width="128" height="28" patternUnits="userSpaceOnUse">
+              <path
+                d="M 0 3 Q 32 13 64 3 Q 96 13 128 3"
+                fill="none"
+                stroke="#B48A4E"
+                strokeWidth="1.6"
+              />
+              <polygon points="8,5 22,9 12,20" fill="#F2C96B" />
+              <polygon points="25,8 40,8 32,21" fill="#F08074" />
+              <polygon points="43,8 56,5 53,18" fill="#64A9A3" />
+              <path
+                d="M 64 6 L 65.5 11.5 L 71 13 L 65.5 14.5 L 64 20 L 62.5 14.5 L 57 13 L 62.5 11.5 Z"
+                fill="#F59E0B"
+                className="new-year-sparkle-a"
+              />
+              <polygon points="72,5 86,9 76,20" fill="#1E3A5F" />
+              <polygon points="89,8 104,8 96,21" fill="#F2C96B" />
+              <polygon points="107,8 120,5 117,18" fill="#F08074" />
+            </pattern>
+          </defs>
+          <rect width="100%" height="28" fill={`url(#${patShop})`} />
+        </svg>
+      </div>
+
+      {/* Subtle Confetti Ribbon Floor along Bottom of Booth */}
+      <div
+        aria-hidden="true"
+        className="pointer-events-none absolute bottom-0 left-0 right-0 h-5 opacity-80"
+      >
+        <svg viewBox="0 0 800 20" preserveAspectRatio="none" className="w-full h-full">
+          <path d="M 0 14 Q 200 6 400 13 T 800 12 L 800 20 L 0 20 Z" fill="#FEF3C7" />
+          <path d="M 40 15 Q 52 9 64 15" fill="none" stroke="#F08074" strokeWidth="2.4" strokeLinecap="round" />
+          <rect x="145" y="10" width="12" height="5" rx="1.5" fill="#64A9A3" />
+          <circle cx="260" cy="14" r="3" fill="#EAB308" />
+          <polygon points="390,9 396,14 390,19 384,14" fill="#1E3A5F" />
+          <path d="M 520 15 Q 532 8 544 14" fill="none" stroke="#EAB308" strokeWidth="2.4" strokeLinecap="round" />
+          <rect x="650" y="11" width="11" height="5" rx="1.5" fill="#F08074" />
+          <circle cx="745" cy="13" r="2.8" fill="#64A9A3" />
+        </svg>
+      </div>
+
+      <div className="relative z-10 pt-3.5">{children}</div>
+    </div>
+  );
+};
+
+/**
+ * Distinct non-blocking New Year ornament per Library card type (replaces Christmas wreaths/snowflakes/bells).
+ */
+export const NewYearCardOrnaments: React.FC<ChristmasCardOrnamentsProps> = ({ variant }) => {
+  const { resolvedUi } = useDeviceDisplayMode();
+  const isTvUi = resolvedUi === 'tv';
+  const isMobileUi = resolvedUi === 'mobile';
+
+  if (variant === 'hero') {
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute top-2 right-2.5 z-10 opacity-95">
+        <svg viewBox="0 0 76 26" className={`${isTvUi ? 'w-20 h-7' : isMobileUi ? 'w-14 h-5' : 'w-16 h-6'} overflow-visible`}>
+          <path d="M 2 5 Q 38 14 74 5" fill="none" stroke="#B48A4E" strokeWidth="1.6" strokeLinecap="round" />
+          <polygon points="10,7 22,10 14,20" fill="#F2C96B" />
+          <polygon points="30,10 44,10 37,22" fill="#F08074" />
+          <polygon points="52,10 64,7 60,20" fill="#64A9A3" />
+          <path d="M 68 8 L 69.2 12 L 73 13 L 69.2 14 L 68 18 L 66.8 14 L 63 13 L 66.8 12 Z" fill="#1E3A5F" className="new-year-sparkle-a" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (variant === 'folder') {
+    // Golden Firework Starburst
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute top-1.5 right-2 z-10 opacity-90">
+        <svg viewBox="0 0 32 32" className={isTvUi ? 'w-8 h-8' : isMobileUi ? 'w-6 h-6' : 'w-7 h-7'}>
+          <g strokeLinecap="round" strokeWidth="2">
+            <line x1="16" y1="4" x2="16" y2="11" stroke="#EAB308" />
+            <line x1="16" y1="21" x2="16" y2="28" stroke="#EAB308" />
+            <line x1="4" y1="16" x2="11" y2="16" stroke="#64A9A3" />
+            <line x1="21" y1="16" x2="28" y2="16" stroke="#64A9A3" />
+            <line x1="7.5" y1="7.5" x2="12" y2="12" stroke="#F08074" />
+            <line x1="20" y1="20" x2="24.5" y2="24.5" stroke="#F08074" />
+            <line x1="24.5" y1="7.5" x2="20" y2="12" stroke="#1E3A5F" />
+            <line x1="12" y1="20" x2="7.5" y2="24.5" stroke="#1E3A5F" />
+          </g>
+          <circle cx="16" cy="16" r="2.6" fill="#F59E0B" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (variant === 'subfolder') {
+    // Swirling Party Ribbon
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute top-1.5 right-2 z-10 opacity-90">
+        <svg viewBox="0 0 28 28" className={isTvUi ? 'w-7 h-7' : isMobileUi ? 'w-5 h-5' : 'w-6 h-6'}>
+          <path d="M 7 23 C 16 18 4 12 13 7 C 19 4 23 8 20 12" fill="none" stroke="#64A9A3" strokeWidth="2.8" strokeLinecap="round" />
+          <circle cx="21" cy="7" r="2.2" fill="#F08074" />
+          <circle cx="9" cy="9" r="1.8" fill="#EAB308" />
+        </svg>
+      </div>
+    );
+  }
+
+  if (variant === 'lesson') {
+    // Mini Golden Party Popper
+    return (
+      <div aria-hidden="true" className="pointer-events-none absolute top-1.5 right-2 z-10 opacity-95">
+        <svg viewBox="0 0 28 28" className={isTvUi ? 'w-7 h-7' : isMobileUi ? 'w-5 h-5' : 'w-6 h-6'}>
+          <polygon points="5,23 11,11 19,17" fill="#F2C96B" stroke="#B45309" strokeWidth="1.1" strokeLinejoin="round" />
+          <line x1="16" y1="9" x2="21" y2="4" stroke="#F08074" strokeWidth="2" strokeLinecap="round" />
+          <line x1="20" y1="13" x2="25" y2="12" stroke="#64A9A3" strokeWidth="2" strokeLinecap="round" />
+          <circle cx="19" cy="6" r="1.6" fill="#1E3A5F" />
+          <circle cx="23" cy="8" r="1.5" fill="#EAB308" />
+        </svg>
+      </div>
+    );
+  }
+
+  // sidebar: Midnight-and-Gold 4-point Sparkle Star
+  return (
+    <div aria-hidden="true" className="pointer-events-none absolute top-2 right-2.5 z-10 opacity-95">
+      <svg viewBox="0 0 24 24" className={isTvUi ? 'w-6 h-6' : 'w-5 h-5'}>
+        <path
+          d="M 12 2 L 14.4 9.6 L 22 12 L 14.4 14.4 L 12 22 L 9.6 14.4 L 2 12 L 9.6 9.6 Z"
+          fill="#F59E0B"
+          stroke="#1E3A5F"
+          strokeWidth="1"
+          className="new-year-sparkle-a"
+        />
+      </svg>
+    </div>
+  );
+};

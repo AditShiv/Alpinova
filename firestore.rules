@@ -104,6 +104,7 @@ service cloud.firestore {
         'doubleRationsCharges', 'doubleRationsActivatedAt',
         'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
         'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+        'newYearCampsCompleted', 'newYearXpEarned',
         'createdAt', 'updatedAt'
       ])
       && data.uid is string && data.uid == request.auth.uid && data.uid == userId
@@ -160,6 +161,8 @@ service cloud.firestore {
       && (!('christmasCampsCompleted' in data) || (isBoundedList(data.christmasCampsCompleted, 25) && (data.christmasCampsCompleted.size() == 0 || (data.christmasCampsCompleted[0] is string && data.christmasCampsCompleted[0].size() <= 160))))
       && (!('christmasChaptersCompleted' in data) || (isBoundedList(data.christmasChaptersCompleted, 20) && (data.christmasChaptersCompleted.size() == 0 || (data.christmasChaptersCompleted[0] is string && data.christmasChaptersCompleted[0].size() <= 128))))
       && (!('christmasLearningSeconds' in data) || (data.christmasLearningSeconds is int && data.christmasLearningSeconds >= 0 && data.christmasLearningSeconds <= 1000000))
+      && (!('newYearCampsCompleted' in data) || (isBoundedList(data.newYearCampsCompleted, 30) && (data.newYearCampsCompleted.size() == 0 || (data.newYearCampsCompleted[0] is string && data.newYearCampsCompleted[0].size() <= 160))))
+      && (!('newYearXpEarned' in data) || (data.newYearXpEarned is int && data.newYearXpEarned >= 0 && data.newYearXpEarned <= 1000000))
       && (!('createdAt' in data) || data.createdAt is timestamp)
       && data.updatedAt is timestamp;
     }
@@ -239,6 +242,18 @@ service cloud.firestore {
       return ('christmasLearningSeconds' in inc && inc.christmasLearningSeconds is int)
         ? inc.christmasLearningSeconds
         : (('christmasLearningSeconds' in ex && ex.christmasLearningSeconds is int) ? ex.christmasLearningSeconds : 0);
+    }
+
+    function effectiveNewYearCampsCount(ex, inc) {
+      return ('newYearCampsCompleted' in inc && inc.newYearCampsCompleted is list)
+        ? inc.newYearCampsCompleted.size()
+        : (('newYearCampsCompleted' in ex && ex.newYearCampsCompleted is list) ? ex.newYearCampsCompleted.size() : 0);
+    }
+
+    function effectiveNewYearXpEarned(ex, inc) {
+      return ('newYearXpEarned' in inc && inc.newYearXpEarned is int)
+        ? inc.newYearXpEarned
+        : (('newYearXpEarned' in ex && ex.newYearXpEarned is int) ? ex.newYearXpEarned : 0);
     }
 
     function hasEarnedChristmasTasksForUnlocks(ex, inc) {
@@ -913,6 +928,9 @@ service cloud.firestore {
             && (!('christmasChaptersCompleted' in incoming()) || (isBoundedList(incoming().christmasChaptersCompleted, 20) && (incoming().christmasChaptersCompleted.size() == 0 || (incoming().christmasChaptersCompleted[0] is string && incoming().christmasChaptersCompleted[0].size() <= 128))))
             && (!('christmasChaptersCompleted' in existing()) || !('christmasChaptersCompleted' in incoming()) || incoming().christmasChaptersCompleted.hasAll(existing().christmasChaptersCompleted))
             && (!('christmasLearningSeconds' in incoming()) || (incoming().christmasLearningSeconds is int && incoming().christmasLearningSeconds >= 0 && incoming().christmasLearningSeconds <= 1000000 && (!('christmasLearningSeconds' in existing()) || incoming().christmasLearningSeconds >= existing().christmasLearningSeconds)))
+            && (!('newYearCampsCompleted' in incoming()) || (isBoundedList(incoming().newYearCampsCompleted, 30) && (incoming().newYearCampsCompleted.size() == 0 || (incoming().newYearCampsCompleted[0] is string && incoming().newYearCampsCompleted[0].size() <= 160))))
+            && (!('newYearCampsCompleted' in existing()) || !('newYearCampsCompleted' in incoming()) || incoming().newYearCampsCompleted.hasAll(existing().newYearCampsCompleted))
+            && (!('newYearXpEarned' in incoming()) || (incoming().newYearXpEarned is int && incoming().newYearXpEarned >= 0 && incoming().newYearXpEarned <= 1000000 && (!('newYearXpEarned' in existing()) || incoming().newYearXpEarned >= existing().newYearXpEarned)))
             && (
               !('doubleRationsActivatedAt' in incoming())
               || (!('doubleRationsActivatedAt' in existing()) && incoming().doubleRationsActivatedAt == request.time && fieldDoubleRations(existing()) > 0 && fieldDoubleRations(incoming()) == fieldDoubleRations(existing()) - 1)
@@ -928,7 +946,7 @@ service cloud.firestore {
               'user_avatar_frames', 'user_climber_titles', 'user_nameplate_effects', 'user_victory_confetti'
             ])))
             && (!('unlockedCosmetics' in existing()) || !('unlockedCosmetics' in incoming()) || incoming().unlockedCosmetics.hasAll(existing().unlockedCosmetics))
-            && (!hasNewlyUnlockedChristmasCosmetic(existing(), incoming()) || request.time < timestamp.date(2026, 12, 27) + duration.time(12, 30, 0, 0))
+            && (!hasNewlyUnlockedChristmasCosmetic(existing(), incoming()) || (request.time.month() == 12 && request.time.day() >= 20 && request.time.day() <= 26))
             && hasEarnedChristmasTasksForUnlocks(existing(), incoming())
             && (
               (requiredShopCosmeticSpend(existing(), incoming()) + requiredShopPerkSpend(existing(), incoming())) == 0
@@ -979,8 +997,15 @@ service cloud.firestore {
             && (
               !('unlockedCosmetics' in incoming())
               || !incoming().unlockedCosmetics.hasAny(['new_year_2027_suit'])
+              || (('unlockedCosmetics' in existing()) && existing().unlockedCosmetics.hasAny(['new_year_2027_suit']))
               || (('newYear2027Claimed' in existing()) && existing().newYear2027Claimed == true)
-              || (('newYear2027Claimed' in incoming()) && incoming().newYear2027Claimed == true)
+              || (
+                effectiveNewYearCampsCount(existing(), incoming()) >= 20
+                && effectiveNewYearXpEarned(existing(), incoming()) >= 1000
+                && request.time.month() == 1
+                && request.time.day() >= 1
+                && request.time.day() <= 9
+              )
             )
             && (
               !('avatar' in incoming())
@@ -988,7 +1013,6 @@ service cloud.firestore {
               || (('unlockedCosmetics' in existing()) && existing().unlockedCosmetics.hasAny(['new_year_2027_suit']))
               || (('unlockedCosmetics' in incoming()) && incoming().unlockedCosmetics.hasAny(['new_year_2027_suit']))
               || (('newYear2027Claimed' in existing()) && existing().newYear2027Claimed == true)
-              || (('newYear2027Claimed' in incoming()) && incoming().newYear2027Claimed == true)
             )
           )
         )
@@ -1005,6 +1029,7 @@ service cloud.firestore {
             'doubleRationsCharges', 'doubleRationsActivatedAt',
             'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
             'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+            'newYearCampsCompleted', 'newYearXpEarned',
             'updatedAt'
           ])
           || (
@@ -1022,6 +1047,7 @@ service cloud.firestore {
               'doubleRationsCharges', 'doubleRationsActivatedAt',
               'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
               'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+              'newYearCampsCompleted', 'newYearXpEarned',
               'updatedAt'
             ])
           )
@@ -1039,6 +1065,7 @@ service cloud.firestore {
               'doubleRationsCharges', 'doubleRationsActivatedAt',
               'compassClueCount', 'weekendAmuletCount', 'weekendAmuletWeekKey',
               'christmasCampsCompleted', 'christmasChaptersCompleted', 'christmasLearningSeconds',
+              'newYearCampsCompleted', 'newYearXpEarned',
               'updatedAt'
             ])
           )

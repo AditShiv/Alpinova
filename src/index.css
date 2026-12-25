@@ -582,6 +582,64 @@ html[data-device-ui="mobile"] {
   animation: christmasStarGlow 2.4s ease-in-out infinite;
 }
 
+/* ==========================================================================
+   Seasonal New Year Update (active every Jan 1–9, hides every Jan 10)
+   ========================================================================== */
+@keyframes newYearConfettiFall {
+  0% {
+    transform: translate3d(0, -10vh, 0) rotateZ(0deg) rotateY(0deg);
+    opacity: 0;
+  }
+  8% {
+    opacity: var(--ny-conf-opacity, 0.92);
+  }
+  33% {
+    transform: translate3d(var(--ny-conf-drift, 24px), 32vh, 0) rotateZ(120deg) rotateY(180deg);
+    opacity: var(--ny-conf-opacity, 0.92);
+  }
+  66% {
+    transform: translate3d(var(--ny-conf-drift-end, -18px), 68vh, 0) rotateZ(240deg) rotateY(360deg);
+    opacity: var(--ny-conf-opacity, 0.88);
+  }
+  92% {
+    opacity: var(--ny-conf-opacity, 0.82);
+  }
+  100% {
+    transform: translate3d(var(--ny-conf-drift, 24px), 108vh, 0) rotateZ(360deg) rotateY(540deg);
+    opacity: 0;
+  }
+}
+
+@keyframes newYearStarburstPulse {
+  0%, 100% {
+    opacity: 0.72;
+    transform: scale3d(0.92, 0.92, 1);
+  }
+  50% {
+    opacity: 1;
+    transform: scale3d(1.12, 1.12, 1);
+  }
+}
+
+.new-year-confetti {
+  will-change: transform, opacity;
+  animation: newYearConfettiFall var(--ny-conf-dur, 9.5s) linear infinite;
+}
+
+.new-year-sparkle-a {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: newYearStarburstPulse 1.7s ease-in-out infinite;
+}
+
+.new-year-sparkle-b {
+  transform-box: fill-box;
+  transform-origin: center;
+  will-change: transform, opacity;
+  animation: newYearStarburstPulse 2.2s ease-in-out 0.8s infinite;
+}
+
 /* Accumulated uneven fallen snow on buttons (strictly scoped to Library page stage, excludes absolute/fixed/opt-out/tiny inline buttons) */
 .christmas-library-stage button:not(.absolute):not(.fixed):not([data-xmas-no-snow]):not(.px-1) {
   position: relative;

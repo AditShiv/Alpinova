@@ -63,7 +63,10 @@ import {
   sanitizeEquippedMascotGear,
 } from '../lib/mascotCosmetics';
 import {
+  emitNewYearSuitUnlockedNotification,
+  getNewYearSuitQuestProgress,
   isNewYear2027Unlocked,
+  isNewYearSeasonActive,
   NEW_YEAR_2027_BASE_COINS,
   NEW_YEAR_2027_CLAIM_DOC_ID,
   NEW_YEAR_2027_FREEZE_BONUS_COINS,
@@ -525,6 +528,8 @@ export interface LocalProfileSnapshot {
   christmasCampsCompleted?: string[];
   christmasChaptersCompleted?: string[];
   christmasLearningSeconds?: number;
+  newYearCampsCompleted?: string[];
+  newYearXpEarned?: number;
   displayName?: string;
   savedAt: number;
 }
@@ -687,6 +692,22 @@ export function saveProfileSnapshotLocally(uid: string, profile: UserProfile): v
         Math.round(Number(profile.christmasLearningSeconds) || 0)
       )
     );
+    const mergedNewYearCamps = Array.from(
+      new Set([
+        ...(existing?.newYearCampsCompleted || []),
+        ...(Array.isArray(profile.newYearCampsCompleted) ? profile.newYearCampsCompleted : []),
+      ])
+    )
+      .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160)
+      .slice(0, 30);
+    const mergedNewYearXp = Math.min(
+      1000000,
+      Math.max(
+        0,
+        Math.round(Number(existing?.newYearXpEarned) || 0),
+        Math.round(Number(profile.newYearXpEarned) || 0)
+      )
+    );
 
     const snapshot: LocalProfileSnapshot = {
       totalXp: mergedXp,
@@ -728,6 +749,12 @@ export function saveProfileSnapshotLocally(uid: string, profile: UserProfile): v
         : {}),
       ...(mergedChristmasSeconds > 0
         ? { christmasLearningSeconds: mergedChristmasSeconds }
+        : {}),
+      ...(mergedNewYearCamps.length > 0
+        ? { newYearCampsCompleted: mergedNewYearCamps }
+        : {}),
+      ...(mergedNewYearXp > 0
+        ? { newYearXpEarned: mergedNewYearXp }
         : {}),
       displayName: profile.displayName || existing?.displayName,
       savedAt: Date.now(),
@@ -805,6 +832,15 @@ export function loadProfileSnapshotLocally(uid: string): LocalProfileSnapshot | 
       Number.isFinite(parsed.christmasLearningSeconds)
         ? Math.min(1000000, Math.max(0, Math.round(parsed.christmasLearningSeconds)))
         : undefined;
+    const newYearCampsCompleted = Array.isArray(parsed.newYearCampsCompleted)
+      ? parsed.newYearCampsCompleted
+          .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160)
+          .slice(0, 30)
+      : undefined;
+    const newYearXpEarned =
+      typeof parsed.newYearXpEarned === 'number' && Number.isFinite(parsed.newYearXpEarned)
+        ? Math.min(1000000, Math.max(0, Math.round(parsed.newYearXpEarned)))
+        : undefined;
 
     return {
       totalXp,
@@ -853,6 +889,12 @@ export function loadProfileSnapshotLocally(uid: string): LocalProfileSnapshot | 
         : {}),
       ...(christmasLearningSeconds && christmasLearningSeconds > 0
         ? { christmasLearningSeconds }
+        : {}),
+      ...(newYearCampsCompleted && newYearCampsCompleted.length > 0
+        ? { newYearCampsCompleted }
+        : {}),
+      ...(newYearXpEarned && newYearXpEarned > 0
+        ? { newYearXpEarned }
         : {}),
       displayName: typeof parsed.displayName === 'string' ? parsed.displayName : undefined,
       savedAt: Number(parsed.savedAt) || 0,
@@ -4372,6 +4414,35 @@ function applyNewlyCompletedChristmasRewardsToProfile(profile: UserProfile): {
   };
 }
 
+function applyNewYearSuitQuestUnlockToProfile(profile: UserProfile): {
+  nextProfile: UserProfile;
+  unlockedNewYearSuit: boolean;
+} {
+  if (!isNewYearSeasonActive()) {
+    return { nextProfile: profile, unlockedNewYearSuit: false };
+  }
+  const existingUnlocked = Array.isArray(profile.unlockedCosmetics)
+    ? profile.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
+    : [];
+  if (existingUnlocked.includes(NEW_YEAR_2027_SUIT_ID)) {
+    return { nextProfile: profile, unlockedNewYearSuit: false };
+  }
+  const progress = getNewYearSuitQuestProgress(profile);
+  if (!progress.completed) {
+    return { nextProfile: profile, unlockedNewYearSuit: false };
+  }
+  const nextUnlocked = Array.from(
+    new Set([...existingUnlocked, NEW_YEAR_2027_SUIT_ID])
+  ).slice(0, 20);
+  return {
+    nextProfile: {
+      ...profile,
+      unlockedCosmetics: nextUnlocked,
+    },
+    unlockedNewYearSuit: true,
+  };
+}
+
 /**
  * Checks whether any pending Christmas Quest rewards have been completed (including existing
  * streak milestones) and automatically unlocks them with a top Christmas notification.
@@ -5400,9 +5471,7 @@ export async function claimNewYear2027Reward(
       const existingCosmetics = Array.isArray(userData.unlockedCosmetics)
         ? userData.unlockedCosmetics.filter((x): x is string => typeof x === 'string')
         : [];
-      const nextCosmetics = Array.from(
-        new Set([...existingCosmetics, NEW_YEAR_2027_SUIT_ID])
-      ).slice(0, 20);
+      const nextCosmetics = existingCosmetics.slice(0, 20);
 
       const claimDoc: Omit<NewYearRewardClaim, 'claimedAt'> & { claimedAt: unknown } = {
         id: NEW_YEAR_2027_CLAIM_DOC_ID,
@@ -5419,7 +5488,6 @@ export async function claimNewYear2027Reward(
       tx.update(userRef, {
         coins: newCoinsBalance,
         streakFreezeCount: freezesAfter,
-        unlockedCosmetics: nextCosmetics,
         newYear2027Claimed: true,
         newYear2027ClaimedAt: serverTimestamp(),
         updatedAt: serverTimestamp(),
@@ -5440,13 +5508,9 @@ export async function claimNewYear2027Reward(
     if (err instanceof NewYearRewardAlreadyClaimedError) {
       // Sync local cache to claimed state if server already recorded claim
       const baseFallback = currentProfile || buildEffectiveProfileBaseline(uid);
-      const existingCosmetics = Array.isArray(baseFallback.unlockedCosmetics)
-        ? baseFallback.unlockedCosmetics
-        : [];
       const syncedClaimedProfile: UserProfile = {
         ...baseFallback,
         newYear2027Claimed: true,
-        unlockedCosmetics: Array.from(new Set([...existingCosmetics, NEW_YEAR_2027_SUIT_ID])),
       };
       saveProfileSnapshotLocally(uid, syncedClaimedProfile);
       await saveSnapshot(SNAPSHOT_KEYS.userProfile(uid), syncedClaimedProfile).catch(() => {});
@@ -5597,14 +5661,32 @@ export async function completeGamifiedLesson(
     };
   }
 
+  let newYearProgressPatch: Partial<UserProfile> = {};
+  if (isNewYearSeasonActive()) {
+    const prevNyCamps = Array.isArray(baseProfile.newYearCampsCompleted)
+      ? baseProfile.newYearCampsCompleted
+      : [];
+    const campKey = `${course.id}__${lessonId}`.slice(0, 160);
+    const nextNyCamps = Array.from(new Set([...prevNyCamps, campKey])).slice(0, 30);
+    const prevNyXp = Math.max(0, Math.round(Number(baseProfile.newYearXpEarned) || 0));
+    const nextNyXp = Math.min(1000000, prevNyXp + Math.max(0, Math.round(xpAwarded || 0)));
+    newYearProgressPatch = {
+      ...(nextNyCamps.length > 0 ? { newYearCampsCompleted: nextNyCamps } : {}),
+      ...(nextNyXp > 0 ? { newYearXpEarned: nextNyXp } : {}),
+    };
+  }
+
   const candidateProfile: UserProfile = {
     ...baseProfile,
     ...nextProgress,
     ...christmasProgressPatch,
+    ...newYearProgressPatch,
     coins: nextCoins,
   };
-  const { nextProfile: updatedProfile, newlyUnlocked } =
+  const { nextProfile: afterChristmasProfile, newlyUnlocked } =
     applyNewlyCompletedChristmasRewardsToProfile(candidateProfile);
+  const { nextProfile: updatedProfile, unlockedNewYearSuit } =
+    applyNewYearSuitQuestUnlockToProfile(afterChristmasProfile);
 
   const nextProgressMap: Record<string, CourseProgress> = {
     ...existingMap,
@@ -5637,6 +5719,9 @@ export async function completeGamifiedLesson(
   });
   if (newlyUnlocked.length > 0) {
     emitChristmasRewardNotifications(newlyUnlocked);
+  }
+  if (unlockedNewYearSuit) {
+    emitNewYearSuitUnlockedNotification();
   }
   void flushPendingSyncToFirestore(uid).catch(() => {});
 
@@ -5700,13 +5785,27 @@ export async function recordPracticeQuizScore(
       : STARTER_TRAIL_COINS;
   const nextCoins = Math.max(0, Math.min(10000000, currentCoins + Math.round(coinsDelta || 0)));
 
+  const newYearQuizPatch: Partial<UserProfile> =
+    isNewYearSeasonActive() && xpAwarded > 0
+      ? {
+          newYearXpEarned: Math.min(
+            1000000,
+            Math.max(0, Math.round(Number(baseProfile.newYearXpEarned) || 0)) +
+              Math.max(0, Math.round(xpAwarded))
+          ),
+        }
+      : {};
+
   const candidateProfile: UserProfile = {
     ...baseProfile,
     ...nextProgress,
+    ...newYearQuizPatch,
     coins: nextCoins,
   };
-  const { nextProfile: updatedProfile, newlyUnlocked } =
+  const { nextProfile: afterChristmasProfile, newlyUnlocked } =
     applyNewlyCompletedChristmasRewardsToProfile(candidateProfile);
+  const { nextProfile: updatedProfile, unlockedNewYearSuit } =
+    applyNewYearSuitQuestUnlockToProfile(afterChristmasProfile);
 
   const nextProgressMap: Record<string, CourseProgress> = {
     ...existingMap,
@@ -5739,6 +5838,9 @@ export async function recordPracticeQuizScore(
   });
   if (newlyUnlocked.length > 0) {
     emitChristmasRewardNotifications(newlyUnlocked);
+  }
+  if (unlockedNewYearSuit) {
+    emitNewYearSuitUnlockedNotification();
   }
   void flushPendingSyncToFirestore(uid).catch(() => {});
 
@@ -6038,6 +6140,35 @@ export async function flushPendingSyncToFirestore(
         if (mergedChristmasSeconds > (Number(userData.christmasLearningSeconds) || 0)) {
           userUpdate.christmasLearningSeconds = mergedChristmasSeconds;
         }
+        const mergedNewYearCamps = Array.from(
+          new Set([
+            ...(Array.isArray(userData.newYearCampsCompleted)
+              ? userData.newYearCampsCompleted
+              : []),
+            ...(Array.isArray(p.newYearCampsCompleted) ? p.newYearCampsCompleted : []),
+          ])
+        )
+          .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160)
+          .slice(0, 30);
+        const mergedNewYearXp = Math.min(
+          1000000,
+          Math.max(
+            0,
+            Math.round(Number(userData.newYearXpEarned) || 0),
+            Math.round(Number(p.newYearXpEarned) || 0)
+          )
+        );
+        if (
+          mergedNewYearCamps.length >
+          (Array.isArray(userData.newYearCampsCompleted)
+            ? userData.newYearCampsCompleted.length
+            : 0)
+        ) {
+          userUpdate.newYearCampsCompleted = mergedNewYearCamps;
+        }
+        if (mergedNewYearXp > (Number(userData.newYearXpEarned) || 0)) {
+          userUpdate.newYearXpEarned = mergedNewYearXp;
+        }
 
         const resolvedStreakDays = mergeStreakDaysRespectingReset(userData, p);
         userUpdate.streakDays = Math.max(0, Math.min(10000, resolvedStreakDays));
@@ -6062,9 +6193,17 @@ export async function flushPendingSyncToFirestore(
           christmasCampsCompleted: mergedChristmasCamps,
           christmasChaptersCompleted: mergedChristmasChapters,
           christmasLearningSeconds: mergedChristmasSeconds,
+          newYearCampsCompleted: mergedNewYearCamps,
+          newYearXpEarned: mergedNewYearXp,
         };
         const candidateTaskUnlocked = Array.isArray(p.unlockedCosmetics)
           ? p.unlockedCosmetics.filter((id) => {
+              if (id === NEW_YEAR_2027_SUIT_ID) {
+                return Boolean(
+                  isNewYearSeasonActive() &&
+                    getNewYearSuitQuestProgress(effectiveQuestState).completed
+                );
+              }
               const cItem = getChristmasShopItemById(id);
               return Boolean(
                 cItem &&
@@ -6545,7 +6684,7 @@ export async function updateUserAvatar(
           const missingId = missing[0];
           if (missingId === NEW_YEAR_2027_SUIT_ID) {
             throw new Error(
-              'Unlock the 2027 New Year Suit in your New Year 2027 reward celebration first!'
+              'Complete the New Year Quest in the Shop (20 Camps + 1,000 XP during Jan 1–9) to unlock the 2027 New Year Suit!'
             );
           }
           const christmasItem = getChristmasShopItemById(missingId);

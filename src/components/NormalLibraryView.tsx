@@ -33,7 +33,10 @@ import { AdminCourseGenerationMeta, StudyCourse, StudyFolder } from '../types/st
 import { CompactCornerBannerTag, DiagonalCornerBanner } from './DiagonalCornerBanner';
 import { useDeviceDisplayMode } from '../lib/deviceMode';
 import { useUiTheme } from '../lib/uiTheme';
-import { ChristmasCardOrnaments } from './ChristmasAtmosphere';
+import {
+  ChristmasCardOrnaments,
+  NewYearCardOrnaments,
+} from './ChristmasAtmosphere';
 import type { AdminLibraryViewMode } from './WindowsExplorerLibrary';
 
 export interface NormalLibraryViewProps {
@@ -67,6 +70,7 @@ export interface NormalLibraryViewProps {
   isReloadingLibrary?: boolean;
   lastSyncedAt?: number | null;
   christmasActive?: boolean;
+  newYearActive?: boolean;
   initialFolderId?: string | null;
   initialLegacyKey?: string | null;
   onFolderChange?: (
@@ -115,6 +119,7 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
   isReloadingLibrary = false,
   lastSyncedAt,
   christmasActive = false,
+  newYearActive = false,
   initialFolderId = null,
   initialLegacyKey = null,
   onFolderChange,
@@ -383,7 +388,11 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
         }`}
       >
         <DiagonalCornerBanner text={effectiveBanner?.text} color={effectiveBanner?.color} />
-        {christmasActive && <ChristmasCardOrnaments variant="lesson" />}
+        {newYearActive ? (
+          <NewYearCardOrnaments variant="lesson" />
+        ) : (
+          christmasActive && <ChristmasCardOrnaments variant="lesson" />
+        )}
         <div>
           <div className="flex items-center justify-between gap-2 text-xs mb-2">
             <div className="flex items-center gap-1.5 min-w-0">
@@ -971,10 +980,16 @@ export const NormalLibraryView: React.FC<NormalLibraryViewProps> = ({
                         text={effectiveFolderBanner?.text}
                         color={effectiveFolderBanner?.color}
                       />
-                      {christmasActive && (
-                        <ChristmasCardOrnaments
+                      {newYearActive ? (
+                        <NewYearCardOrnaments
                           variant={isSubfolderCard ? 'subfolder' : 'folder'}
                         />
+                      ) : (
+                        christmasActive && (
+                          <ChristmasCardOrnaments
+                            variant={isSubfolderCard ? 'subfolder' : 'folder'}
+                          />
+                        )
                       )}
                       <div>
                         {/* Card Header */}

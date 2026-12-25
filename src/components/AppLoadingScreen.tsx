@@ -1,12 +1,15 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
-import { Snowflake, Volume2, VolumeX } from 'lucide-react';
+import { Snowflake, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import ollieAlpinePortrait from '../assets/images/ollie_alpine_portrait_1797650858847.jpg';
 import { AppLogo } from './AppLogo';
 import { useChristmasSeasonActive } from '../lib/christmas2026';
+import { useNewYearDecorationsActive } from '../lib/newYear2027';
 
 const CHRISTMAS_OLLIE_SLEIGH_PORTRAIT_SRC = '/assets/aistudio/1797651316961_e17d3acd.png';
 const CHRISTMAS_OLLIE_SLEIGH_LANDSCAPE_SRC = '/assets/aistudio/1797651355607_1a5f14b9.png';
+const NEW_YEAR_OLLIE_PORTRAIT_SRC = '/assets/new-year-loading-mobile.png';
+const NEW_YEAR_OLLIE_LANDSCAPE_SRC = '/assets/aistudio/1798198341145_c3e327db.png';
 
 interface AppLoadingScreenProps {
   isReady: boolean;
@@ -34,10 +37,21 @@ const CHRISTMAS_STUDY_TIPS: readonly string[] = [
   'Keep your active streak climbing this holiday to unlock the Santa Explorer and Festive Reindeer suits.',
   'Active study time in Camps, Flashcards, Quizzes, and Mountain Climb all count toward limited holiday gear.',
   'Short, daily Climb Camps lock concepts into long-term memory faster than long cramming sessions.',
-  'Complete Climb Camps and Chapters before Dec 27 (6:00 PM IST) to earn every limited winter outfit.',
+  'Complete Climb Camps and Chapters before Dec 27 to earn every limited winter outfit.',
   'Review due flashcards before starting a new chapter to keep your spaced repetition queue light.',
   'Explaining a concept out loud in your own words reveals gaps twice as fast as re-reading notes.',
 ];
+
+const NEW_YEAR_STUDY_TIPS: readonly string[] = [
+  'Start the new year strong — short, daily Climb Camps lock concepts into memory faster than long cramming sessions.',
+  'The limited 2027 New Year Suit quest opens in the Shop on January 1: complete 20 Camps and earn 1,000 XP before January 10!',
+  'Review due flashcards before starting a new chapter to keep your spaced repetition queue light.',
+  'Use active recall in quizzes first—checking the explanation right after boosts retention.',
+  'Build your streak steadily; a Streak Freeze protects your progress on unexpectedly busy days.',
+  'Break tough chapters into small climbs and celebrate each camp milestone along the way.',
+];
+
+const NEW_YEAR_CONFETTI_COLORS = ['#EAB308', '#F08074', '#64A9A3', '#FDE68A'];
 
 interface AmbientFlake {
   id: number;
@@ -78,9 +92,16 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   musicNeedsGesture = false,
   onToggleMusic,
 }) => {
-  const christmasActive = useChristmasSeasonActive();
+  const rawChristmasActive = useChristmasSeasonActive();
+  const newYearActive = useNewYearDecorationsActive();
+  const christmasActive = rawChristmasActive && !newYearActive;
+  const isNightTheme = christmasActive || newYearActive;
   const prefersReducedMotion = useReducedMotion();
-  const tips = christmasActive ? CHRISTMAS_STUDY_TIPS : GENERAL_STUDY_TIPS;
+  const tips = newYearActive
+    ? NEW_YEAR_STUDY_TIPS
+    : christmasActive
+    ? CHRISTMAS_STUDY_TIPS
+    : GENERAL_STUDY_TIPS;
 
   const [tipIndex, setTipIndex] = useState<number>(() =>
     Math.floor(Math.random() * GENERAL_STUDY_TIPS.length) % tips.length
@@ -95,7 +116,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
   // Reset fallback flag if artwork switches at season boundary
   useEffect(() => {
     setImageError(false);
-  }, [christmasActive]);
+  }, [christmasActive, newYearActive]);
 
   // Rotate study tips gently while screen is visible
   useEffect(() => {
@@ -150,8 +171,14 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
 
   const roundedPercent = Math.round(progress);
   const currentTip = tips[tipIndex % tips.length];
-  const artworkSrc = christmasActive ? CHRISTMAS_OLLIE_SLEIGH_PORTRAIT_SRC : ollieAlpinePortrait;
-  const artworkAlt = christmasActive
+  const artworkSrc = newYearActive
+    ? NEW_YEAR_OLLIE_PORTRAIT_SRC
+    : christmasActive
+    ? CHRISTMAS_OLLIE_SLEIGH_PORTRAIT_SRC
+    : ollieAlpinePortrait;
+  const artworkAlt = newYearActive
+    ? 'Ollie wearing a 2027 party hat and starry navy sweater on a lantern-lit rooftop watching fireworks over the city'
+    : christmasActive
     ? 'Ollie wearing a Santa suit flying a reindeer sleigh over a snowy village under the moon'
     : 'Hand-painted watercolor illustration of Ollie the snowy owl gliding over alpine mountains with a wool scarf and satchel';
 
@@ -175,11 +202,11 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       exit={{ opacity: 0 }}
       transition={{ duration: prefersReducedMotion ? 0.12 : 0.4, ease: [0.16, 1, 0.3, 1] }}
       className={`fixed inset-0 z-[120] overflow-hidden select-none ${
-        christmasActive ? 'bg-[#17214a]' : 'bg-[#e3ebec]'
+        newYearActive ? 'bg-[#0b1128]' : christmasActive ? 'bg-[#17214a]' : 'bg-[#e3ebec]'
       }`}
     >
-      {/* Atmospheric side backdrop for non-Christmas portrait artwork on widescreen desktop */}
-      {!christmasActive && !imageError && (
+      {/* Atmospheric side backdrop for non-seasonal portrait artwork on widescreen desktop */}
+      {!isNightTheme && !imageError && (
         <div aria-hidden="true" className="absolute inset-0 overflow-hidden">
           <img
             src={artworkSrc}
@@ -191,10 +218,29 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
         </div>
       )}
 
-      {/* Full-screen artwork: dedicated landscape & portrait images during Christmas update */}
+      {/* Full-screen artwork: dedicated landscape & portrait images during New Year & Christmas updates */}
       <div className="absolute inset-0 flex items-center justify-center">
         {!imageError ? (
-          christmasActive ? (
+          newYearActive ? (
+            <picture className="w-full h-full">
+              <source
+                media="(orientation: landscape)"
+                srcSet={NEW_YEAR_OLLIE_LANDSCAPE_SRC}
+              />
+              <motion.img
+                src={NEW_YEAR_OLLIE_PORTRAIT_SRC}
+                alt={artworkAlt}
+                referrerPolicy="no-referrer"
+                onError={() => setImageError(true)}
+                initial={prefersReducedMotion ? undefined : { opacity: 0.92, scale: 1.015 }}
+                animate={{ opacity: 1, scale: 1 }}
+                transition={{ duration: 0.55, ease: [0.16, 1, 0.3, 1] }}
+                loading="eager"
+                decoding="async"
+                className="w-full h-full object-cover object-center"
+              />
+            </picture>
+          ) : christmasActive ? (
             <picture className="w-full h-full">
               <source
                 media="(orientation: landscape)"
@@ -230,38 +276,52 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
         ) : (
           <div
             className={`w-full h-full flex flex-col items-center justify-center gap-3 p-6 text-center ${
-              christmasActive
+              newYearActive
+                ? 'bg-gradient-to-b from-[#0b1128] via-[#17234d] to-[#0f1630] text-white'
+                : christmasActive
                 ? 'bg-gradient-to-b from-[#1a2452] via-[#26366d] to-[#131b3d] text-white'
                 : 'bg-gradient-to-b from-[#dbe7ec] via-[#f4f6f2] to-[#e4ece7] text-slate-800'
             }`}
           >
-            <Snowflake
-              className={`w-12 h-12 ${christmasActive ? 'text-sky-200' : 'text-slate-600'}`}
-              aria-hidden="true"
-            />
+            {newYearActive ? (
+              <Sparkles className="w-12 h-12 text-amber-300" aria-hidden="true" />
+            ) : (
+              <Snowflake
+                className={`w-12 h-12 ${christmasActive ? 'text-sky-200' : 'text-slate-600'}`}
+                aria-hidden="true"
+              />
+            )}
             <p className="font-display text-xl font-bold">
-              {christmasActive ? 'Ollie is flying over the winter village' : 'Ready for your next climb'}
+              {newYearActive
+                ? 'Ollie is celebrating the New Year'
+                : christmasActive
+                ? 'Ollie is flying over the winter village'
+                : 'Ready for your next climb'}
             </p>
           </div>
         )}
       </div>
 
-      {/* Subtle falling snow layer during Christmas season */}
-      {christmasActive && !prefersReducedMotion && (
+      {/* Subtle falling confetti specks during New Year, snow during Christmas */}
+      {isNightTheme && !prefersReducedMotion && (
         <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden">
           {ambientFlakes.map((flake) => (
             <motion.span
               key={flake.id}
-              className="absolute -top-2 rounded-full bg-white"
+              className={`absolute -top-2 ${newYearActive ? 'rounded-[2px] rotate-12' : 'rounded-full bg-white'}`}
               style={{
                 left: `${flake.leftPct}%`,
-                width: `${flake.sizePx}px`,
-                height: `${flake.sizePx}px`,
+                width: `${newYearActive ? flake.sizePx + 2 : flake.sizePx}px`,
+                height: `${newYearActive ? Math.max(2, flake.sizePx - 1) : flake.sizePx}px`,
                 opacity: flake.opacity,
+                ...(newYearActive
+                  ? { backgroundColor: NEW_YEAR_CONFETTI_COLORS[flake.id % NEW_YEAR_CONFETTI_COLORS.length] }
+                  : {}),
               }}
               animate={{
                 y: ['0vh', '106vh'],
                 x: [0, flake.driftPx, 0],
+                ...(newYearActive ? { rotate: [0, flake.id % 2 === 0 ? 180 : -180] } : {}),
               }}
               transition={{
                 duration: flake.durationSec,
@@ -278,16 +338,16 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 top-0 h-44 bg-gradient-to-b ${
-          christmasActive
-            ? 'from-[#0f1636]/82 via-[#162049]/40 to-transparent'
+          isNightTheme
+            ? 'from-[#080f24]/82 via-[#101a3b]/40 to-transparent'
             : 'from-[#e4ecee]/85 via-[#eaf0f1]/40 to-transparent'
         }`}
       />
       <div
         aria-hidden="true"
         className={`pointer-events-none absolute inset-x-0 bottom-0 h-60 bg-gradient-to-t ${
-          christmasActive
-            ? 'from-[#0b112c]/92 via-[#131c42]/74 to-transparent'
+          isNightTheme
+            ? 'from-[#080e22]/92 via-[#111938]/74 to-transparent'
             : 'from-[#f4f3ec]/95 via-[#f4f3ec]/78 to-transparent'
         }`}
       />
@@ -326,19 +386,26 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             <AppLogo
               size="lg"
               wordmarkClassName={`text-2xl sm:text-3xl font-bold tracking-tight ${
-                christmasActive
+                isNightTheme
                   ? 'text-white drop-shadow-[0_2px_8px_rgba(0,0,0,0.4)]'
                   : 'text-slate-900'
               }`}
             />
-            {christmasActive && (
+            {newYearActive ? (
+              <p className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-100/95 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
+                <Sparkles className="w-3.5 h-3.5 text-amber-300" aria-hidden="true" />
+                <span>New Year Edition</span>
+                <span aria-hidden="true">·</span>
+                <span>Learn, climb &amp; celebrate</span>
+              </p>
+            ) : christmasActive ? (
               <p className="inline-flex items-center gap-1.5 text-xs font-medium text-sky-100/90 drop-shadow-[0_1px_4px_rgba(0,0,0,0.45)]">
                 <Snowflake className="w-3.5 h-3.5 text-amber-200" aria-hidden="true" />
                 <span>Winter Edition</span>
                 <span aria-hidden="true">·</span>
                 <span>Learn, climb &amp; celebrate</span>
               </p>
-            )}
+            ) : null}
           </motion.div>
         </header>
 
@@ -348,26 +415,26 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           <div className="w-full max-w-md sm:max-w-lg min-h-[3.25rem] flex items-center justify-center text-center">
             <AnimatePresence mode="wait">
               <motion.p
-                key={`${christmasActive ? 'x' : 'd'}_${tipIndex}`}
+                key={`${newYearActive ? 'ny' : christmasActive ? 'x' : 'd'}_${tipIndex}`}
                 initial={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: 5 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -5 }}
                 transition={{ duration: 0.26, ease: [0.16, 1, 0.3, 1] }}
                 className={`text-[13.5px] sm:text-[15px] leading-relaxed font-medium max-w-[46ch] text-balance ${
-                  christmasActive
+                  isNightTheme
                     ? 'text-slate-100 drop-shadow-[0_1px_4px_rgba(0,0,0,0.65)]'
                     : 'text-slate-800'
                 }`}
               >
                 <span
                   className={`font-semibold ${
-                    christmasActive ? 'text-amber-300' : 'text-[#8c4b2b]'
+                    isNightTheme ? 'text-amber-300' : 'text-[#8c4b2b]'
                   }`}
                 >
                   Tip
                 </span>
                 <span
-                  className={`mx-2 ${christmasActive ? 'text-white/50' : 'text-slate-500'}`}
+                  className={`mx-2 ${isNightTheme ? 'text-white/50' : 'text-slate-500'}`}
                   aria-hidden="true"
                 >
                   ·
@@ -381,7 +448,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
           <div className="w-full max-w-md sm:max-w-lg space-y-2">
             <div
               className={`flex items-center justify-between gap-4 text-xs sm:text-[13px] font-medium ${
-                christmasActive
+                isNightTheme
                   ? 'text-slate-100 drop-shadow-[0_1px_3px_rgba(0,0,0,0.6)]'
                   : 'text-slate-700'
               }`}
@@ -389,7 +456,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
               <span className="truncate">{resolvedStatus}</span>
               <span
                 className={`font-mono tabular-nums font-semibold shrink-0 ${
-                  christmasActive ? 'text-white' : 'text-slate-900'
+                  isNightTheme ? 'text-white' : 'text-slate-900'
                 }`}
               >
                 {roundedPercent}%
@@ -397,7 +464,7 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             </div>
             <div
               className={`relative h-2 w-full rounded-full overflow-hidden ${
-                christmasActive ? 'bg-white/20' : 'bg-slate-900/12'
+                isNightTheme ? 'bg-white/20' : 'bg-slate-900/12'
               }`}
               role="progressbar"
               aria-valuenow={roundedPercent}
@@ -407,7 +474,9 @@ export const AppLoadingScreen: React.FC<AppLoadingScreenProps> = ({
             >
               <div
                 className={`h-full w-full origin-left rounded-full transition-transform duration-150 ease-out ${
-                  christmasActive
+                  newYearActive
+                    ? 'bg-gradient-to-r from-[#64A9A3] via-[#EAB308] to-[#F08074]'
+                    : christmasActive
                     ? 'bg-gradient-to-r from-[#dc2626] via-[#f59e0b] to-[#fde047]'
                     : 'bg-gradient-to-r from-[#3a6b56] via-[#4a7d6c] to-[#8c4b2b]'
                 }`}

@@ -74,6 +74,8 @@ export interface PendingProfilePatch {
   christmasCampsCompleted?: string[];
   christmasChaptersCompleted?: string[];
   christmasLearningSeconds?: number;
+  newYearCampsCompleted?: string[];
+  newYearXpEarned?: number;
 }
 
 export interface PendingCourseProgressPatch {
@@ -417,6 +419,26 @@ function buildProfilePatch(
     )
   );
 
+  const mergedNewYearCamps = Array.from(
+    new Set([
+      ...(Array.isArray(existingPatch?.newYearCampsCompleted)
+        ? existingPatch.newYearCampsCompleted
+        : []),
+      ...(Array.isArray(base.newYearCampsCompleted) ? base.newYearCampsCompleted : []),
+    ])
+  )
+    .filter((x): x is string => typeof x === 'string' && x.length > 0 && x.length <= 160)
+    .slice(0, 30);
+
+  const newYearXpEarnedVal = Math.min(
+    1000000,
+    Math.max(
+      0,
+      Math.round(Number(base.newYearXpEarned) || 0),
+      Math.round(Number(existingPatch?.newYearXpEarned) || 0)
+    )
+  );
+
   return {
     displayName: (base.displayName || existingPatch?.displayName || 'Student').slice(0, 80),
     role: base.role === 'teacher' ? 'teacher' : existingPatch?.role || 'student',
@@ -456,6 +478,8 @@ function buildProfilePatch(
     ...(christmasLearningSecondsVal > 0
       ? { christmasLearningSeconds: christmasLearningSecondsVal }
       : {}),
+    ...(mergedNewYearCamps.length > 0 ? { newYearCampsCompleted: mergedNewYearCamps } : {}),
+    ...(newYearXpEarnedVal > 0 ? { newYearXpEarned: newYearXpEarnedVal } : {}),
   };
 }
 
@@ -646,6 +670,10 @@ export function markQueueItemsFlushed(uid: string, flushedSnapshot: PendingSyncQ
       (flushedSnapshot.profile?.christmasCampsCompleted?.length || 0) &&
     (current.profile?.christmasChaptersCompleted?.length || 0) ===
       (flushedSnapshot.profile?.christmasChaptersCompleted?.length || 0) &&
+    (current.profile?.newYearCampsCompleted?.length || 0) ===
+      (flushedSnapshot.profile?.newYearCampsCompleted?.length || 0) &&
+    (current.profile?.newYearXpEarned || 0) ===
+      (flushedSnapshot.profile?.newYearXpEarned || 0) &&
     (current.profile?.unlockedCosmetics?.length || 0) ===
       (flushedSnapshot.profile?.unlockedCosmetics?.length || 0);
 
@@ -748,6 +776,12 @@ export function applyPendingOverlayToProfile(
       ...(q.profile.christmasLearningSeconds
         ? { christmasLearningSeconds: q.profile.christmasLearningSeconds }
         : {}),
+      ...(q.profile.newYearCampsCompleted?.length
+        ? { newYearCampsCompleted: q.profile.newYearCampsCompleted }
+        : {}),
+      ...(q.profile.newYearXpEarned
+        ? { newYearXpEarned: q.profile.newYearXpEarned }
+        : {}),
     };
   }
   const p = q.profile;
@@ -785,6 +819,17 @@ export function applyPendingOverlayToProfile(
     0,
     Math.round(Number(base.christmasLearningSeconds) || 0),
     Math.round(Number(p.christmasLearningSeconds) || 0)
+  );
+  const mergedNewYearCamps = Array.from(
+    new Set([
+      ...(Array.isArray(base.newYearCampsCompleted) ? base.newYearCampsCompleted : []),
+      ...(Array.isArray(p.newYearCampsCompleted) ? p.newYearCampsCompleted : []),
+    ])
+  ).slice(0, 30);
+  const mergedNewYearXp = Math.max(
+    0,
+    Math.round(Number(base.newYearXpEarned) || 0),
+    Math.round(Number(p.newYearXpEarned) || 0)
   );
   const hasEquippedField =
     (q.profileDirty && Array.isArray(p.equippedMascotGear)) ||
@@ -884,6 +929,8 @@ export function applyPendingOverlayToProfile(
       ? { christmasChaptersCompleted: mergedChristmasChapters }
       : {}),
     ...(mergedChristmasSeconds > 0 ? { christmasLearningSeconds: mergedChristmasSeconds } : {}),
+    ...(mergedNewYearCamps.length > 0 ? { newYearCampsCompleted: mergedNewYearCamps } : {}),
+    ...(mergedNewYearXp > 0 ? { newYearXpEarned: mergedNewYearXp } : {}),
   };
 }
 

@@ -1,7 +1,33 @@
+import { useEffect, useState } from 'react';
+
 export const NEW_YEAR_2027_SUIT_ID = 'new_year_2027_suit' as const;
 export const NEW_YEAR_2027_CLAIM_DOC_ID = 'new_year_2027' as const;
 export const NEW_YEAR_2027_BASE_COINS = 250;
 export const NEW_YEAR_2027_FREEZE_BONUS_COINS = 100;
+
+/**
+ * Recurring annual New Year decorations & loading screen window:
+ * Activates immediately after Christmas ends on December 27 (00:00)
+ * and remains active through January 9 (23:59:59), turning off January 10 (00:00).
+ */
+export const NEW_YEAR_DECORATIONS_START_MONTH = 12; // December (1-based)
+export const NEW_YEAR_DECORATIONS_START_DAY = 27;
+
+/**
+ * Recurring annual New Year Suit Quest window:
+ * Only the 2027 New Year Suit quest activates on January 1 (00:00) through January 9 (23:59:59),
+ * turning off automatically every January 10 (00:00).
+ */
+export const NEW_YEAR_SEASON_MONTH = 1; // January (1-based)
+export const NEW_YEAR_SEASON_START_DAY = 1;
+export const NEW_YEAR_SEASON_END_DAY_EXCLUSIVE = 10;
+
+/**
+ * New Year Suit Quest requirements (counted fresh after the update during Jan 1–9):
+ * Complete 20 Camps AND earn 1,000 XP. No coins required.
+ */
+export const NEW_YEAR_SUIT_CAMP_TARGET = 20;
+export const NEW_YEAR_SUIT_XP_TARGET = 1000;
 
 export interface IstDateParts {
   year: number;
@@ -77,6 +103,38 @@ function isUtcTimeZone(tz: string): boolean {
   return upper === 'UTC' || upper === 'ETC/UTC' || upper === 'GMT' || upper === 'ETC/GMT';
 }
 
+function getNewYearCalendarDateParts(now: Date = new Date()): {
+  year: number;
+  month: number;
+  day: number;
+  isUtcFallback: boolean;
+} {
+  const tz = getResolvedTimeZone();
+  if (isUtcTimeZone(tz)) {
+    const ist = getIstDateParts(now);
+    return { year: ist.year, month: ist.month, day: ist.day, isUtcFallback: true };
+  }
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate(),
+    isUtcFallback: false,
+  };
+}
+
+function getBoundaryEpochMs(
+  year: number,
+  month1Based: number,
+  day: number,
+  isUtcFallback: boolean
+): number {
+  if (isUtcFallback) {
+    // Midnight IST (UTC+05:30)
+    return Date.UTC(year, month1Based - 1, day, 0, 0, 0, 0) - 5.5 * 60 * 60 * 1000;
+  }
+  return new Date(year, month1Based - 1, day, 0, 0, 0, 0).getTime();
+}
+
 /**
  * Returns the unlock epoch timestamp in the user's local timezone (Jan 1, 2027 00:00:00 local time),
  * or Jan 1, 2027 00:00:00 IST if the browser reports a generic UTC/GMT environment.
@@ -105,6 +163,321 @@ export function isNewYear2027Unlocked(now: Date = new Date()): boolean {
   // Otherwise check local calendar midnight (Jan 1, 2027 00:00:00 local time)
   const localMidnightMs = new Date(2027, 0, 1, 0, 0, 0, 0).getTime();
   return now.getTime() >= localMidnightMs || ist.year >= 2027;
+}
+
+/**
+ * Returns true while the recurring annual New Year update (bunting, falling confetti ribbons,
+ * and the 20 Camps + 1,000 XP New Year Suit Quest in the Shop) is active:
+ * every January 1 (00:00) through January 9 (23:59:59).
+ * Automatically hides every January 10 (00:00) without deleting any earned suit or data,
+ * and returns automatically the following January 1.
+ */
+export function isNewYearSeasonActive(now: Date = new Date()): boolean {
+  const { month, day } = getNewYearCalendarDateParts(now);
+  return (
+    month === NEW_YEAR_SEASON_MONTH &&
+    day >= NEW_YEAR_SEASON_START_DAY &&
+    day < NEW_YEAR_SEASON_END_DAY_EXCLUSIVE
+  );
+}
+
+/**
+ * Returns epoch ms of the next New Year season boundary (Jan 10 00:00 while active,
+ * or next Jan 1 00:00 while inactive).
+ */
+export function getNextNewYearBoundaryMs(now: Date = new Date()): number {
+  const { year, month, day, isUtcFallback } = getNewYearCalendarDateParts(now);
+  if (
+    month === NEW_YEAR_SEASON_MONTH &&
+    day >= NEW_YEAR_SEASON_START_DAY &&
+    day < NEW_YEAR_SEASON_END_DAY_EXCLUSIVE
+  ) {
+    return getBoundaryEpochMs(
+      year,
+      NEW_YEAR_SEASON_MONTH,
+      NEW_YEAR_SEASON_END_DAY_EXCLUSIVE,
+      isUtcFallback
+    );
+  }
+  const nextYear =
+    month === NEW_YEAR_SEASON_MONTH && day >= NEW_YEAR_SEASON_END_DAY_EXCLUSIVE
+      ? year + 1
+      : year + 1;
+  return getBoundaryEpochMs(nextYear, NEW_YEAR_SEASON_MONTH, NEW_YEAR_SEASON_START_DAY, isUtcFallback);
+}
+
+export interface NewYearSeasonCountdown {
+  active: boolean;
+  days: number;
+  hours: number;
+  minutes: number;
+  seconds: number;
+  formatted: string;
+}
+
+export function getNewYearSeasonCountdown(now: Date = new Date()): NewYearSeasonCountdown {
+  if (!isNewYearSeasonActive(now)) {
+    return {
+      active: false,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      formatted: 'Ended',
+    };
+  }
+  const endMs = getNextNewYearBoundaryMs(now);
+  const diffMs = endMs - now.getTime();
+  if (diffMs <= 0) {
+    return {
+      active: false,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      formatted: 'Ended',
+    };
+  }
+  const totalSeconds = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSeconds / 86400);
+  const hours = Math.floor((totalSeconds % 86400) / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  const pad = (n: number) => String(n).padStart(2, '0');
+  const formatted =
+    days > 0
+      ? `${days}d ${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`
+      : `${pad(hours)}h ${pad(minutes)}m ${pad(seconds)}s`;
+  return {
+    active: true,
+    days,
+    hours,
+    minutes,
+    seconds,
+    formatted,
+  };
+}
+
+/**
+ * Reactive hook returning whether the recurring New Year update (Jan 1–9) is currently active.
+ * Automatically activates every Jan 1 and hides every Jan 10 without deleting any data or code.
+ */
+export function useNewYearSeasonActive(): boolean {
+  const [active, setActive] = useState<boolean>(() => isNewYearSeasonActive());
+
+  useEffect(() => {
+    let boundaryTimer: number | null = null;
+
+    const scheduleExactBoundary = () => {
+      if (boundaryTimer !== null) {
+        window.clearTimeout(boundaryTimer);
+        boundaryTimer = null;
+      }
+      const remainingMs = getNextNewYearBoundaryMs() - Date.now();
+      if (remainingMs > 0 && remainingMs < 2_000_000_000) {
+        boundaryTimer = window.setTimeout(() => {
+          setActive(isNewYearSeasonActive());
+          scheduleExactBoundary();
+        }, remainingMs + 50);
+      }
+    };
+
+    const sync = () => {
+      const next = isNewYearSeasonActive();
+      setActive((prev) => (prev === next ? prev : next));
+      scheduleExactBoundary();
+    };
+
+    sync();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        sync();
+      }
+    };
+
+    const pollTimer = window.setInterval(sync, 15_000);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      if (boundaryTimer !== null) window.clearTimeout(boundaryTimer);
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
+
+  return active;
+}
+
+/**
+ * Returns true while the recurring annual New Year decorations & loading screen
+ * are active: immediately after Christmas ends on December 27 (00:00) through
+ * January 9 (23:59:59), turning off automatically every January 10 (00:00).
+ * Note: The New Year Suit quest itself only opens on January 1 (see isNewYearSeasonActive).
+ */
+export function isNewYearDecorationsActive(now: Date = new Date()): boolean {
+  const { month, day } = getNewYearCalendarDateParts(now);
+  return (
+    (month === NEW_YEAR_DECORATIONS_START_MONTH && day >= NEW_YEAR_DECORATIONS_START_DAY) ||
+    (month === NEW_YEAR_SEASON_MONTH && day < NEW_YEAR_SEASON_END_DAY_EXCLUSIVE)
+  );
+}
+
+/**
+ * Returns epoch ms of the next New Year decorations boundary:
+ * - While active Dec 27–31: Jan 10 (00:00) of next year
+ * - While active Jan 1–9: Jan 10 (00:00) of current year
+ * - While inactive Jan 10–Dec 26: Dec 27 (00:00) of current year
+ */
+export function getNextNewYearDecorationsBoundaryMs(now: Date = new Date()): number {
+  const { year, month, day, isUtcFallback } = getNewYearCalendarDateParts(now);
+  if (month === NEW_YEAR_DECORATIONS_START_MONTH && day >= NEW_YEAR_DECORATIONS_START_DAY) {
+    return getBoundaryEpochMs(
+      year + 1,
+      NEW_YEAR_SEASON_MONTH,
+      NEW_YEAR_SEASON_END_DAY_EXCLUSIVE,
+      isUtcFallback
+    );
+  }
+  if (month === NEW_YEAR_SEASON_MONTH && day < NEW_YEAR_SEASON_END_DAY_EXCLUSIVE) {
+    return getBoundaryEpochMs(
+      year,
+      NEW_YEAR_SEASON_MONTH,
+      NEW_YEAR_SEASON_END_DAY_EXCLUSIVE,
+      isUtcFallback
+    );
+  }
+  return getBoundaryEpochMs(
+    year,
+    NEW_YEAR_DECORATIONS_START_MONTH,
+    NEW_YEAR_DECORATIONS_START_DAY,
+    isUtcFallback
+  );
+}
+
+/**
+ * Reactive hook returning whether New Year decorations and loading artwork are active
+ * (Dec 27 00:00 through Jan 9 23:59:59, turning off every Jan 10 00:00).
+ */
+export function useNewYearDecorationsActive(): boolean {
+  const [active, setActive] = useState<boolean>(() => isNewYearDecorationsActive());
+
+  useEffect(() => {
+    let boundaryTimer: number | null = null;
+
+    const scheduleExactBoundary = () => {
+      if (boundaryTimer !== null) {
+        window.clearTimeout(boundaryTimer);
+        boundaryTimer = null;
+      }
+      const remainingMs = getNextNewYearDecorationsBoundaryMs() - Date.now();
+      if (remainingMs > 0 && remainingMs < 2_000_000_000) {
+        boundaryTimer = window.setTimeout(() => {
+          setActive(isNewYearDecorationsActive());
+          scheduleExactBoundary();
+        }, remainingMs + 50);
+      }
+    };
+
+    const sync = () => {
+      const next = isNewYearDecorationsActive();
+      setActive((prev) => (prev === next ? prev : next));
+      scheduleExactBoundary();
+    };
+
+    sync();
+
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'visible') {
+        sync();
+      }
+    };
+
+    const pollTimer = window.setInterval(sync, 15_000);
+    window.addEventListener('focus', sync);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+
+    return () => {
+      if (boundaryTimer !== null) window.clearTimeout(boundaryTimer);
+      window.clearInterval(pollTimer);
+      window.removeEventListener('focus', sync);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
+
+  return active;
+}
+
+export interface NewYearQuestProfileLike {
+  newYearCampsCompleted?: string[];
+  newYearXpEarned?: number;
+  unlockedCosmetics?: string[];
+}
+
+export interface NewYearSuitQuestProgress {
+  campsCurrent: number;
+  campsTarget: number;
+  campsPct: number;
+  campsDone: boolean;
+  xpCurrent: number;
+  xpTarget: number;
+  xpPct: number;
+  xpDone: boolean;
+  completed: boolean;
+  overallPct: number;
+}
+
+export function getNewYearSuitQuestProgress(
+  profile?: NewYearQuestProfileLike | null
+): NewYearSuitQuestProgress {
+  const campsCurrent = Array.isArray(profile?.newYearCampsCompleted)
+    ? profile.newYearCampsCompleted.length
+    : 0;
+  const xpCurrent = Math.max(0, Math.round(Number(profile?.newYearXpEarned) || 0));
+
+  const campsPct = Math.min(100, Math.round((Math.min(NEW_YEAR_SUIT_CAMP_TARGET, campsCurrent) / NEW_YEAR_SUIT_CAMP_TARGET) * 100));
+  const xpPct = Math.min(100, Math.round((Math.min(NEW_YEAR_SUIT_XP_TARGET, xpCurrent) / NEW_YEAR_SUIT_XP_TARGET) * 100));
+  const campsDone = campsCurrent >= NEW_YEAR_SUIT_CAMP_TARGET;
+  const xpDone = xpCurrent >= NEW_YEAR_SUIT_XP_TARGET;
+  const completed = campsDone && xpDone;
+  const overallPct = Math.round((campsPct + xpPct) / 2);
+
+  return {
+    campsCurrent,
+    campsTarget: NEW_YEAR_SUIT_CAMP_TARGET,
+    campsPct,
+    campsDone,
+    xpCurrent,
+    xpTarget: NEW_YEAR_SUIT_XP_TARGET,
+    xpPct,
+    xpDone,
+    completed,
+    overallPct,
+  };
+}
+
+export const NEW_YEAR_REWARD_EVENT_NAME = 'alpinova-new-year-suit-unlocked';
+
+export function emitNewYearSuitUnlockedNotification(): void {
+  if (typeof window === 'undefined' || !isNewYearSeasonActive()) return;
+  try {
+    window.dispatchEvent(new CustomEvent(NEW_YEAR_REWARD_EVENT_NAME));
+  } catch {
+    // ignore dispatch errors
+  }
+}
+
+export function subscribeNewYearSuitUnlockedNotification(handler: () => void): () => void {
+  if (typeof window === 'undefined') return () => {};
+  const listener = () => {
+    if (isNewYearSeasonActive()) {
+      handler();
+    }
+  };
+  window.addEventListener(NEW_YEAR_REWARD_EVENT_NAME, listener);
+  return () => window.removeEventListener(NEW_YEAR_REWARD_EVENT_NAME, listener);
 }
 
 export interface NewYear2027Countdown {

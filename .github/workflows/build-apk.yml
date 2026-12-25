@@ -47,6 +47,47 @@ jobs:
           fi
           npx cap sync android
 
+      - name: Sync Android APK version with site version
+        run: |
+          node -e '
+            const fs = require("fs");
+            let major = 0, minor = 0, patch = 0;
+
+            if (fs.existsSync("src/lib/version.ts")) {
+              const verTs = fs.readFileSync("src/lib/version.ts", "utf8");
+              const m = verTs.match(/APP_VERSION_MAJOR\s*=\s*(\d+)/);
+              const n = verTs.match(/APP_VERSION_MINOR\s*=\s*(\d+)/);
+              const p = verTs.match(/APP_VERSION_PATCH\s*=\s*(\d+)/);
+              if (m && n && p) {
+                major = Number(m[1]);
+                minor = Number(n[1]);
+                patch = Number(p[1]);
+              }
+            }
+
+            if (major === 0 && minor === 0 && patch === 0 && fs.existsSync("package.json")) {
+              const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+              const parts = String(pkg.version || "1.0.0").split(".").map((x) => Number(x) || 0);
+              major = parts[0] || 1;
+              minor = parts[1] || 0;
+              patch = parts[2] || 0;
+            }
+
+            const pad2 = (x) => String(Math.max(0, Math.floor(x))).padStart(2, "0");
+            const versionName = `${major}.${pad2(minor)}.${pad2(patch)}`;
+            const versionCode = major * 10000 + minor * 100 + patch;
+
+            const gradlePath = "android/app/build.gradle";
+            if (!fs.existsSync(gradlePath)) {
+              throw new Error("Missing android/app/build.gradle");
+            }
+            let gradle = fs.readFileSync(gradlePath, "utf8");
+            gradle = gradle.replace(/versionCode\s+\d+/, `versionCode ${versionCode}`);
+            gradle = gradle.replace(/versionName\s+"[^"]*"/, `versionName "${versionName}"`);
+            fs.writeFileSync(gradlePath, gradle, "utf8");
+            console.log(`Synced Android APK version -> versionName="${versionName}", versionCode=${versionCode}`);
+          '
+
       - name: Copy native widget files into Android project
         run: |
           JAVA_PKG_DIR="android/app/src/main/java/com/alpinova/app"

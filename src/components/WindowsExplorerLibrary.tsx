@@ -48,7 +48,10 @@ import {
   useAutoBannerNow,
 } from '../lib/cornerBanners';
 import { formatUserError } from '../lib/errorMessages';
-import { ChristmasCardOrnaments } from './ChristmasAtmosphere';
+import {
+  ChristmasCardOrnaments,
+  NewYearCardOrnaments,
+} from './ChristmasAtmosphere';
 
 export type AdminLibraryViewMode = 'explorer' | 'normal';
 
@@ -93,6 +96,7 @@ export interface WindowsExplorerLibraryProps {
   isReloadingLibrary?: boolean;
   lastSyncedAt?: number | null;
   christmasActive?: boolean;
+  newYearActive?: boolean;
   initialFolderId?: string | null;
   onFolderChange?: (folderId: string | null, breadcrumbs: { id: string | null; name: string }[]) => void;
 }
@@ -139,6 +143,7 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
   isReloadingLibrary = false,
   lastSyncedAt,
   christmasActive = false,
+  newYearActive = false,
   initialFolderId = null,
   onFolderChange,
 }) => {
@@ -1004,7 +1009,11 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
               christmasActive ? 'christmas-card-sidebar border-amber-200' : 'border-slate-200'
             }`}
           >
-            {christmasActive && <ChristmasCardOrnaments variant="sidebar" />}
+            {newYearActive ? (
+              <NewYearCardOrnaments variant="sidebar" />
+            ) : (
+              christmasActive && <ChristmasCardOrnaments variant="sidebar" />
+            )}
             <div className="flex items-center justify-between text-xs font-bold text-slate-400 uppercase tracking-wider px-2 mb-2">
               <span>Folder Directory</span>
               {canEdit && (
@@ -1120,7 +1129,11 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                 christmasActive ? 'christmas-card-subfolder border-sky-300' : 'border-slate-200'
               }`}
             >
-              {christmasActive && <ChristmasCardOrnaments variant="subfolder" />}
+              {newYearActive ? (
+                <NewYearCardOrnaments variant="subfolder" />
+              ) : (
+                christmasActive && <ChristmasCardOrnaments variant="subfolder" />
+              )}
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-xl bg-amber-50 border border-amber-200 text-amber-600 flex items-center justify-center">
                   <FolderOpen className="w-5 h-5" />
@@ -1406,10 +1419,16 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                                 text={effectiveBanner?.text}
                                 color={effectiveBanner?.color}
                               />
-                              {christmasActive && (
-                                <ChristmasCardOrnaments
+                              {newYearActive ? (
+                                <NewYearCardOrnaments
                                   variant={isSubfolderTile ? 'subfolder' : 'folder'}
                                 />
+                              ) : (
+                                christmasActive && (
+                                  <ChristmasCardOrnaments
+                                    variant={isSubfolderTile ? 'subfolder' : 'folder'}
+                                  />
+                                )
                               )}
                               <div>
                                 <div className="flex items-start justify-between gap-2 mb-3">
@@ -1719,7 +1738,11 @@ export const WindowsExplorerLibrary: React.FC<WindowsExplorerLibraryProps> = ({
                           text={effectiveCourseBanner?.text}
                           color={effectiveCourseBanner?.color}
                         />
-                        {christmasActive && <ChristmasCardOrnaments variant="lesson" />}
+                        {newYearActive ? (
+                          <NewYearCardOrnaments variant="lesson" />
+                        ) : (
+                          christmasActive && <ChristmasCardOrnaments variant="lesson" />
+                        )}
                         <div>
                           <div className="flex items-center justify-between gap-2 text-xs text-slate-500 mb-2">
                             <div className="flex items-center gap-1.5 min-w-0">

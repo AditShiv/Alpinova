@@ -376,7 +376,7 @@ export const AvatarCustomizer: React.FC<AvatarCustomizerProps> = ({
                         title={
                           isUnlocked
                             ? hat.description
-                            : `Available in Coin Shop until Dec 27, 2026 6:00 PM IST`
+                            : `Available in Coin Shop during Dec 20–26`
                         }
                         onClick={() => isUnlocked && updateField('hat', hat.id)}
                         className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${
@@ -444,8 +444,8 @@ export const AvatarCustomizer: React.FC<AvatarCustomizerProps> = ({
                             isUnlocked
                               ? o.description
                               : isChristmasOutfit
-                              ? 'Available in Coin Shop until Dec 27, 2026 6:00 PM IST'
-                              : `Unlocks after 00:00 Jan 1, 2027 (${o.unlockBadge})`
+                              ? 'Available in Coin Shop during Dec 20–26'
+                              : 'Earn via New Year Quest in Shop (20 Camps + 1,000 XP, Jan 1–9)'
                           }
                           onClick={() => isUnlocked && updateField('outfit', o.id)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all ${

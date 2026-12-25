@@ -27,6 +27,8 @@ import { AppLogo } from './AppLogo';
 import {
   ChristmasCardOrnaments,
   ChristmasMarginLightsFrame,
+  NewYearCardOrnaments,
+  NewYearMarginBuntingFrame,
 } from './ChristmasAtmosphere';
 
 interface TvWorkspaceShellProps {
@@ -47,6 +49,7 @@ interface TvWorkspaceShellProps {
   onRequestChapter: () => void;
   onSignOut: () => void;
   christmasActive?: boolean;
+  newYearActive?: boolean;
   children: React.ReactNode;
 }
 
@@ -65,10 +68,11 @@ export const TvWorkspaceShell: React.FC<TvWorkspaceShellProps> = ({
   onRequestChapter,
   onSignOut,
   christmasActive = false,
+  newYearActive = false,
   children,
 }) => {
   const isSeasonalPageActive = Boolean(
-    christmasActive && (activeTab === 'library' || activeTab === 'shop')
+    (christmasActive || newYearActive) && (activeTab === 'library' || activeTab === 'shop')
   );
   const showChapterBar =
     courses.length > 0 &&
@@ -242,12 +246,18 @@ export const TvWorkspaceShell: React.FC<TvWorkspaceShellProps> = ({
         )}
 
         {isSeasonalPageActive ? (
-          <ChristmasMarginLightsFrame
-            enableButtonSnow={activeTab === 'library'}
-            className="min-h-full"
-          >
-            <div className="px-2 sm:px-4 lg:px-6">{children}</div>
-          </ChristmasMarginLightsFrame>
+          newYearActive ? (
+            <NewYearMarginBuntingFrame className="min-h-full">
+              <div className="px-2 sm:px-4 lg:px-6">{children}</div>
+            </NewYearMarginBuntingFrame>
+          ) : (
+            <ChristmasMarginLightsFrame
+              enableButtonSnow={activeTab === 'library'}
+              className="min-h-full"
+            >
+              <div className="px-2 sm:px-4 lg:px-6">{children}</div>
+            </ChristmasMarginLightsFrame>
+          )
         ) : (
           children
         )}
@@ -289,6 +299,7 @@ interface TvLibraryHeroBannerProps {
   streakDays: number;
   isAdmin: boolean;
   christmasActive?: boolean;
+  newYearActive?: boolean;
   onLaunchTab: (tab: MobileNavTabId) => void;
   onOpenYearOverview: () => void;
 }
@@ -300,24 +311,40 @@ export const TvLibraryHeroBanner: React.FC<TvLibraryHeroBannerProps> = ({
   streakDays,
   isAdmin,
   christmasActive = false,
+  newYearActive = false,
   onLaunchTab,
   onOpenYearOverview,
 }) => {
+  const isHeroSeasonal = christmasActive || newYearActive;
   return (
     <section
       className={`relative overflow-hidden rounded-3xl p-6 lg:p-8 shadow-sm space-y-6 ${
-        christmasActive
-          ? 'christmas-card-hero border-2 border-emerald-300/90'
+        isHeroSeasonal
+          ? newYearActive
+            ? 'bg-gradient-to-br from-[#FFFDF4] via-[#FEF9E7] to-[#EEF4FA] border-2 border-amber-300/90'
+            : 'christmas-card-hero border-2 border-emerald-300/90'
           : 'bg-gradient-to-br from-white via-emerald-50/40 to-sky-50/40 border border-slate-200'
       }`}
     >
-      {christmasActive && <ChristmasCardOrnaments variant="hero" />}
+      {newYearActive ? (
+        <NewYearCardOrnaments variant="hero" />
+      ) : christmasActive ? (
+        <ChristmasCardOrnaments variant="hero" />
+      ) : null}
       <div className="flex flex-wrap items-start justify-between gap-6">
         <div className="space-y-2 max-w-4xl flex-1">
-          <p className="text-xs font-mono uppercase tracking-widest text-emerald-700 font-semibold flex items-center gap-2">
+          <p
+            className={`text-xs font-mono uppercase tracking-widest font-semibold flex items-center gap-2 ${
+              newYearActive ? 'text-[#1E3A5F]' : 'text-emerald-700'
+            }`}
+          >
             <BookOpen className="w-4 h-4" />
             <span>
-              {christmasActive ? 'Winter Holiday Stage · ' : ''}
+              {newYearActive
+                ? 'New Year Celebration Stage · '
+                : christmasActive
+                ? 'Winter Holiday Stage · '
+                : ''}
               {isAdmin ? 'Curator TV Stage' : 'Living Room Study Stage'} · {coursesCount} Chapters
             </span>
           </p>

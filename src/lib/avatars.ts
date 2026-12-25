@@ -138,8 +138,8 @@ export const SPECIAL_AVATAR_OUTFITS: SpecialAvatarOutfitOption[] = [
   {
     id: NEW_YEAR_2027_SUIT_ID,
     label: '2027 New Year Suit',
-    unlockBadge: 'Jan 1, 2027 Reward',
-    description: 'Festive midnight-and-gold gala tuxedo featuring a celebratory 2027 crest.',
+    unlockBadge: 'Jan 1–9 Quest',
+    description: 'Festive midnight-and-gold gala tuxedo featuring a celebratory 2027 crest. Earned via the Shop Quest (20 Camps + 1,000 XP, Jan 1–9).',
   },
   {
     id: CHRISTMAS_AVATAR_OUTFIT_IDS[0],

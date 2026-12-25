@@ -4,10 +4,18 @@ import { getIstDateParts } from './newYear2027';
 import { checkAndApplyStreakFreeze, getEffectiveLastStudyDate } from './streak';
 
 /**
- * Exact epoch ms for 27th December 2026 at 6:00 PM IST (UTC+05:30).
- * 2026-12-27T18:00:00+05:30 === 2026-12-27T12:30:00Z.
+ * Recurring annual Christmas season window:
+ * Active every December 20 (00:00) through December 26 (23:59:59),
+ * turning off automatically every December 27 (00:00).
  */
-export const CHRISTMAS_PROMO_END_IST_MS = Date.UTC(2026, 11, 27, 12, 30, 0, 0);
+export const CHRISTMAS_SEASON_START_MONTH = 12;
+export const CHRISTMAS_SEASON_START_DAY = 20;
+export const CHRISTMAS_SEASON_END_DAY_EXCLUSIVE = 27;
+
+/**
+ * Legacy export: epoch ms for Dec 27 00:00:00 of the current/next cycle (IST UTC+05:30).
+ */
+export const CHRISTMAS_PROMO_END_IST_MS = Date.UTC(new Date().getUTCFullYear(), 11, 26, 18, 30, 0, 0);
 
 /**
  * Christmas Limited-Time Avatar Suits & Accessories
@@ -71,7 +79,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
       'Have an active 3-day continuous streak (if your streak dropped to 0, rebuild it again).',
     description:
       'Velvet crimson Santa coat with fluffy snow-white trim, brass buckle belt, and holly lapel pin for your scholar avatar.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#DC2626',
   },
   {
@@ -87,7 +95,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
       'Have an active 5-day continuous streak (if your streak dropped to 0, rebuild it again).',
     description:
       'Cozy emerald Nordic holiday knit suit with golden snowflake trim and crimson festive scarf.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#059669',
   },
   {
@@ -102,7 +110,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
     taskDescription: 'Complete at least 6 Climb Camps starting from this holiday update.',
     description:
       'Plush crimson Santa cap with snowy trim and pom-pom for your scholar profile & leaderboard avatar.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#E11D48',
   },
   {
@@ -118,7 +126,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
       'Spend at least 90 active minutes studying in Camps, Flashcards, Quizzes, or Mountain Climb (AFK idle time excluded).',
     description:
       'Warm woodland reindeer antlers adorned with holly leaves and crimson berries for your avatar.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#B45309',
   },
   {
@@ -133,7 +141,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
     taskDescription: 'Complete at least 10 Climb Camps starting from this holiday update.',
     description:
       'Cheerful evergreen and crimson Alpine elf cap tipped with a gleaming golden jingle bell.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#047857',
   },
   {
@@ -148,7 +156,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
     taskDescription: 'Complete at least 3 Chapters starting from this holiday update.',
     description:
       'Dresses Ollie across your workspace in a plush crimson Santa coat, golden belt, and matching Santa hat.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#DC2626',
   },
   {
@@ -164,7 +172,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
       'Spend at least 150 active minutes studying in Camps, Flashcards, Quizzes, or Mountain Climb (AFK idle time excluded).',
     description:
       'Gives Ollie a festive antlers headband with golden jingle bells and a cozy red-and-evergreen holiday wrap.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#D97706',
   },
   {
@@ -179,7 +187,7 @@ export const CHRISTMAS_SHOP_CATALOG: readonly ChristmasShopItem[] = [
     taskDescription: 'Complete at least 6 Chapters starting from this holiday update.',
     description:
       'North Pole workshop evergreen elf tunic with candy-cane trim and pointed bell hat for Ollie.',
-    badgeText: 'Dec 27 · 6 PM IST',
+    badgeText: 'Until Dec 27',
     accentColor: '#059669',
   },
 ];
@@ -408,13 +416,71 @@ export async function syncGlobalSeasonalClock(): Promise<void> {
 }
 
 /**
- * Returns true while the Christmas update & limited-time Shop collection are visible globally
- * (strictly before 27th December 2026 at 6:00 PM IST). Nothing is deleted after expiry — all UI
- * layers and seasonal booth sections are simply hidden globally.
+ * Returns local calendar { year, month (1-12), day (1-31) }, falling back to IST if running
+ * inside a UTC/GMT headless sandbox so cutoff matches the user's region consistently.
+ */
+function getChristmasCalendarDateParts(now: Date = new Date(getGlobalSyncedNowMs())): {
+  year: number;
+  month: number;
+  day: number;
+  isUtcFallback: boolean;
+} {
+  const tz = getResolvedTimeZone();
+  if (isUtcTimeZone(tz)) {
+    const ist = getIstDateParts(now);
+    return { year: ist.year, month: ist.month, day: ist.day, isUtcFallback: true };
+  }
+  return {
+    year: now.getFullYear(),
+    month: now.getMonth() + 1,
+    day: now.getDate(),
+    isUtcFallback: false,
+  };
+}
+
+function getBoundaryEpochMs(year: number, month1Based: number, day: number, isUtcFallback: boolean): number {
+  if (isUtcFallback) {
+    // Midnight IST (UTC+05:30)
+    return Date.UTC(year, month1Based - 1, day, 0, 0, 0, 0) - 5.5 * 60 * 60 * 1000;
+  }
+  return new Date(year, month1Based - 1, day, 0, 0, 0, 0).getTime();
+}
+
+/**
+ * Returns true while the recurring annual Christmas update & limited-time Shop collection
+ * are active: every December 20 (00:00) through December 26 (23:59:59).
+ * Automatically hides on every December 27 (00:00) without deleting any data or code,
+ * and returns automatically the following December 20.
  */
 export function isChristmasSeasonActive(now?: Date): boolean {
-  const nowMs = now ? now.getTime() : getGlobalSyncedNowMs();
-  return nowMs < CHRISTMAS_PROMO_END_IST_MS;
+  const refDate = now ?? new Date(getGlobalSyncedNowMs());
+  const { month, day } = getChristmasCalendarDateParts(refDate);
+  return (
+    month === CHRISTMAS_SEASON_START_MONTH &&
+    day >= CHRISTMAS_SEASON_START_DAY &&
+    day < CHRISTMAS_SEASON_END_DAY_EXCLUSIVE
+  );
+}
+
+/**
+ * Returns the epoch ms of the next Christmas season boundary (Dec 27 00:00 while active,
+ * or next Dec 20 00:00 while inactive).
+ */
+export function getNextChristmasBoundaryMs(now?: Date): number {
+  const refDate = now ?? new Date(getGlobalSyncedNowMs());
+  const { year, month, day, isUtcFallback } = getChristmasCalendarDateParts(refDate);
+  if (
+    month === CHRISTMAS_SEASON_START_MONTH &&
+    day >= CHRISTMAS_SEASON_START_DAY &&
+    day < CHRISTMAS_SEASON_END_DAY_EXCLUSIVE
+  ) {
+    return getBoundaryEpochMs(year, CHRISTMAS_SEASON_START_MONTH, CHRISTMAS_SEASON_END_DAY_EXCLUSIVE, isUtcFallback);
+  }
+  const nextYear =
+    month === CHRISTMAS_SEASON_START_MONTH && day >= CHRISTMAS_SEASON_END_DAY_EXCLUSIVE
+      ? year + 1
+      : year;
+  return getBoundaryEpochMs(nextYear, CHRISTMAS_SEASON_START_MONTH, CHRISTMAS_SEASON_START_DAY, isUtcFallback);
 }
 
 export interface ChristmasPromoCountdown {
@@ -427,8 +493,20 @@ export interface ChristmasPromoCountdown {
 }
 
 export function getChristmasPromoCountdown(now?: Date): ChristmasPromoCountdown {
-  const nowMs = now ? now.getTime() : getGlobalSyncedNowMs();
-  const diffMs = CHRISTMAS_PROMO_END_IST_MS - nowMs;
+  const refDate = now ?? new Date(getGlobalSyncedNowMs());
+  if (!isChristmasSeasonActive(refDate)) {
+    return {
+      active: false,
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      seconds: 0,
+      formatted: 'Ended',
+    };
+  }
+  const nowMs = refDate.getTime();
+  const endMs = getNextChristmasBoundaryMs(refDate);
+  const diffMs = endMs - nowMs;
   if (diffMs <= 0) {
     return {
       active: false,
@@ -463,24 +541,25 @@ export function getChristmasPromoCountdown(now?: Date): ChristmasPromoCountdown 
 }
 
 /**
- * Reactive hook returning whether the seasonal Christmas update is currently visible globally.
- * Automatically hides globally at Dec 27, 2026 6:00 PM IST without deleting any data or code.
+ * Reactive hook returning whether the seasonal Christmas update is currently visible.
+ * Automatically activates every Dec 20 and hides every Dec 27 without deleting any data or code.
  */
 export function useChristmasSeasonActive(): boolean {
   const [active, setActive] = useState<boolean>(() => isChristmasSeasonActive());
 
   useEffect(() => {
-    let expiryTimer: number | null = null;
+    let boundaryTimer: number | null = null;
 
-    const scheduleExactExpiry = () => {
-      if (expiryTimer !== null) {
-        window.clearTimeout(expiryTimer);
-        expiryTimer = null;
+    const scheduleExactBoundary = () => {
+      if (boundaryTimer !== null) {
+        window.clearTimeout(boundaryTimer);
+        boundaryTimer = null;
       }
-      const remainingMs = CHRISTMAS_PROMO_END_IST_MS - getGlobalSyncedNowMs();
+      const remainingMs = getNextChristmasBoundaryMs() - getGlobalSyncedNowMs();
       if (remainingMs > 0 && remainingMs < 2_000_000_000) {
-        expiryTimer = window.setTimeout(() => {
+        boundaryTimer = window.setTimeout(() => {
           setActive(isChristmasSeasonActive());
+          scheduleExactBoundary();
         }, remainingMs + 50);
       }
     };
@@ -488,7 +567,7 @@ export function useChristmasSeasonActive(): boolean {
     const sync = () => {
       const next = isChristmasSeasonActive();
       setActive((prev) => (prev === next ? prev : next));
-      scheduleExactExpiry();
+      scheduleExactBoundary();
     };
 
     sync();
@@ -507,7 +586,7 @@ export function useChristmasSeasonActive(): boolean {
 
     return () => {
       clockSyncListeners.delete(sync);
-      if (expiryTimer !== null) window.clearTimeout(expiryTimer);
+      if (boundaryTimer !== null) window.clearTimeout(boundaryTimer);
       window.clearInterval(pollTimer);
       window.removeEventListener('focus', sync);
       document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
@@ -534,20 +613,12 @@ function isUtcTimeZone(tz: string): boolean {
  * Returns true on December 25th (uses local device calendar date, or IST fallback if UTC sandbox).
  */
 export function isChristmasDay25Dec(now: Date = new Date(getGlobalSyncedNowMs())): boolean {
-  const tz = getResolvedTimeZone();
-  if (isUtcTimeZone(tz)) {
-    const ist = getIstDateParts(now);
-    return ist.month === 12 && ist.day === 25;
-  }
-  return now.getMonth() === 11 && now.getDate() === 25;
+  const { month, day } = getChristmasCalendarDateParts(now);
+  return month === 12 && day === 25;
 }
 
 export function getChristmasCalendarYear(now: Date = new Date(getGlobalSyncedNowMs())): number {
-  const tz = getResolvedTimeZone();
-  if (isUtcTimeZone(tz)) {
-    return getIstDateParts(now).year;
-  }
-  return now.getFullYear();
+  return getChristmasCalendarDateParts(now).year;
 }
 
 const MERRY_CHRISTMAS_SEEN_PREFIX = 'alpinova_merry_christmas_seen_v1_';

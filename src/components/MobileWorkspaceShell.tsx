@@ -27,7 +27,10 @@ import { StudyCourse, UserProfile } from '../types/study';
 import { StreakFlameIcon } from './StreakFlameIcon';
 import { FlashcardDeckIcon, TrailCoinIcon } from './SoftCurrencyIcons';
 import { AppLogo } from './AppLogo';
-import { ChristmasMarginLightsFrame } from './ChristmasAtmosphere';
+import {
+  ChristmasMarginLightsFrame,
+  NewYearMarginBuntingFrame,
+} from './ChristmasAtmosphere';
 
 export type MobileNavTabId =
   | 'library'
@@ -76,6 +79,7 @@ interface MobileWorkspaceShellProps {
   deletingCourseId: string | null;
   onSignOut: () => void;
   christmasActive?: boolean;
+  newYearActive?: boolean;
   children: React.ReactNode;
 }
 
@@ -115,12 +119,13 @@ export const MobileWorkspaceShell: React.FC<MobileWorkspaceShellProps> = ({
   deletingCourseId,
   onSignOut,
   christmasActive = false,
+  newYearActive = false,
   children,
 }) => {
   const [moreSheetOpen, setMoreSheetOpen] = useState(false);
 
   const isSeasonalPageActive = Boolean(
-    christmasActive && (activeTab === 'library' || activeTab === 'shop')
+    (christmasActive || newYearActive) && (activeTab === 'library' || activeTab === 'shop')
   );
   const isSecondaryTabActive = SECONDARY_SHEET_TABS.includes(activeTab);
   const showChapterBar =
@@ -325,9 +330,13 @@ export const MobileWorkspaceShell: React.FC<MobileWorkspaceShellProps> = ({
         )}
 
         {isSeasonalPageActive ? (
-          <ChristmasMarginLightsFrame enableButtonSnow={activeTab === 'library'}>
-            {children}
-          </ChristmasMarginLightsFrame>
+          newYearActive ? (
+            <NewYearMarginBuntingFrame>{children}</NewYearMarginBuntingFrame>
+          ) : (
+            <ChristmasMarginLightsFrame enableButtonSnow={activeTab === 'library'}>
+              {children}
+            </ChristmasMarginLightsFrame>
+          )
         ) : (
           children
         )}
